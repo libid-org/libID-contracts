@@ -105,9 +105,10 @@ fn authorized_data_round_trips_and_noncanonical_data_is_refused() {
     }
 }
 
-/// The contracts vouch for a factory wallet and an account delegated to the
-/// forwarder whose slot holds a published release, not for an unpublished
-/// release planted in the slot, an empty slot or another delegate.
+/// The contracts vouch for a factory wallet whose slot holds a published
+/// release, not for an unpublished release planted in the slot, an EIP-7702
+/// account, or a contract whose slot holds a published release but that is
+/// no wallet, whether its `genesisIdentity` reverts or halts.
 #[tokio::test]
 async fn the_contracts_vouch_for_their_wallets_only() {
     let provider = ProviderBuilder::new().connect_anvil_with_wallet();
@@ -120,7 +121,7 @@ async fn the_contracts_vouch_for_their_wallets_only() {
     assert_eq!(stack.entry_point, entry_point);
     assert!(!provider.get_code_at(entry_point).await.unwrap().is_empty());
     assert_eq!(stack.release.version, 1);
-    let vouch = |a| check_target(&provider, stack.factory, stack.forwarder, a);
+    let vouch = |a| check_target(&provider, stack.factory, a);
 
     let factory = WalletFactory::new(stack.factory, &provider);
     let (id_node, salt) = (B256::repeat_byte(0xa1), U256::ZERO);
@@ -130,66 +131,61 @@ async fn the_contracts_vouch_for_their_wallets_only() {
     create.send().await.unwrap().get_receipt().await.unwrap();
     let release = read_release(&provider, wallet).await.unwrap();
     assert_eq!(release, stack.release);
-    assert_eq!(
-        vouch(wallet).await.unwrap(),
-        Some(Target::FactoryWallet(stack.release))
-    );
+    let vouched = Some(Target::FactoryWallet(stack.release));
+    assert_eq!(vouch(wallet).await.unwrap(), vouched);
 
-    let account = Address::repeat_byte(0x77);
-    let delegate = |to: Address| {
-        let code = [&[0xef, 0x01, 0x00][..], to.as_slice()].concat();
-        provider.anvil_set_code(account, code.into())
+    let plant = |at: Address, word: U256| {
+        provider.anvil_set_storage_at(at, RELEASE_SLOT.into(), B256::from(word))
     };
-    let plant = |implementation: Address, version: u64| {
-        let word =
-            U256::from_be_slice(implementation.as_slice()) | U256::from(version) << 160;
-        provider.anvil_set_storage_at(account, RELEASE_SLOT.into(), B256::from(word))
+    let slot = |implementation: Address, version: u64| {
+        U256::from_be_slice(implementation.as_slice()) | U256::from(version) << 160
     };
-    delegate(stack.forwarder).await.unwrap();
-    assert_eq!(vouch(account).await.unwrap(), None, "empty release slot");
-    plant(stack.release.implementation, 1).await.unwrap();
-    assert_eq!(
-        vouch(account).await.unwrap(),
-        Some(Target::Account(stack.release))
-    );
+    let published = stack.release.implementation;
     // `uint64(word >> 160)` drops the bits above the version.
-    let word = U256::from_be_slice(stack.release.implementation.as_slice())
-        | U256::from(1) << 160
-        | U256::from(1) << 230;
-    provider
-        .anvil_set_storage_at(account, RELEASE_SLOT.into(), B256::from(word))
+    plant(wallet, slot(published, 1) | U256::from(1) << 230)
         .await
         .unwrap();
-    assert_eq!(
-        vouch(account).await.unwrap(),
-        Some(Target::Account(stack.release))
-    );
-
-    let published = stack.release.implementation;
+    assert_eq!(vouch(wallet).await.unwrap(), vouched);
     for (implementation, version) in [(Address::repeat_byte(0xba), 1), (published, 2)] {
-        plant(implementation, version).await.unwrap();
-        let read = read_release(&provider, account).await.unwrap();
+        plant(wallet, slot(implementation, version)).await.unwrap();
+        let read = read_release(&provider, wallet).await.unwrap();
         assert_eq!(
             (read.implementation, read.version),
             (implementation, version)
         );
-        assert_eq!(vouch(account).await.unwrap(), None, "{read:?}");
+        assert_eq!(vouch(wallet).await.unwrap(), None, "{read:?}");
     }
-    plant(stack.release.implementation, 1).await.unwrap();
-    delegate(stack.factory).await.unwrap();
-    assert_eq!(vouch(account).await.unwrap(), None, "another delegate");
-    let code = [&[0xee, 0x01, 0x00][..], stack.forwarder.as_slice()].concat();
-    provider.anvil_set_code(account, code.into()).await.unwrap();
-    assert_eq!(
-        vouch(account).await.unwrap(),
-        None,
-        "no delegation, no wallet"
-    );
+
+    // An EIP-7702 account where a wallet would be, running the wallet's code
+    // on the wallet's storage.
+    let salt = U256::from(1);
+    let account = factory.walletAddress(stack.platform, id_node, salt);
+    let account = account.call().await.unwrap();
+    let create = factory.createWallet(stack.platform, id_node, salt);
+    create.send().await.unwrap().get_receipt().await.unwrap();
+    let delegated = [&[0xef, 0x01, 0x00][..], published.as_slice()].concat();
+    provider
+        .anvil_set_code(account, delegated.into())
+        .await
+        .unwrap();
+    assert_eq!(vouch(account).await.unwrap(), None, "an EIP-7702 account");
+
+    // INVALID: any call halts.
+    let halts = Address::repeat_byte(0x78);
+    provider
+        .anvil_set_code(halts, vec![0xfe].into())
+        .await
+        .unwrap();
+    for target in [stack.escrow, halts] {
+        assert_eq!(vouch(target).await.unwrap(), None, "empty slot {target}");
+        plant(target, slot(published, 1)).await.unwrap();
+        assert_eq!(vouch(target).await.unwrap(), None, "published {target}");
+    }
 }
 
-/// A factory call says "not a wallet" on a revert or no data, the target's
-/// `genesisIdentity` also on a halt; any other error, a rate limit or no
-/// answer is an error, never `None`.
+/// A call to the factory says "not a wallet" on a revert or no data, the
+/// target's `genesisIdentity` also on a halt; any other error, a rate limit
+/// or no answer is an error, never `None`.
 #[tokio::test]
 async fn a_check_call_is_none_only_when_the_node_answered_it() {
     use alloy::{
@@ -203,8 +199,9 @@ async fn a_check_call_is_none_only_when_the_node_answered_it() {
             data: None,
         }))
     };
-    let delegated = [&[0xef, 0x01, 0x00][..], &[0; 20]].concat();
-    for (genesis, factory) in [(true, None), (false, Some(Bytes::from(delegated)))] {
+    let implementation = Address::repeat_byte(0x55);
+    let word = U256::from_be_slice(implementation.as_slice()) | U256::from(1) << 160;
+    for genesis in [false, true] {
         for (call, none) in [
             (error(3, "execution reverted"), true),
             (error(-32003, "EVM error InvalidFEOpcode"), genesis),
@@ -215,9 +212,10 @@ async fn a_check_call_is_none_only_when_the_node_answered_it() {
             (None, false),
         ] {
             let asserter = Asserter::new();
-            asserter.push_success(&factory.clone().unwrap_or(Bytes::from([0x60, 0x80])));
-            if !genesis {
-                asserter.push_success(&B256::ZERO);
+            asserter.push_success(&Bytes::from([0x60, 0x80]));
+            asserter.push_success(&B256::from(word));
+            if genesis {
+                asserter.push_success(&Bytes::from(implementation.into_word().to_vec()));
             }
             match call.clone() {
                 Some(Ok(())) => asserter.push_success(&Bytes::new()),
@@ -225,9 +223,8 @@ async fn a_check_call_is_none_only_when_the_node_answered_it() {
                 None => {}
             }
             let provider = ProviderBuilder::new().connect_mocked_client(asserter);
-            let target = Address::repeat_byte(0x66);
             let checked =
-                check_target(&provider, Address::ZERO, Address::ZERO, target).await;
+                check_target(&provider, Address::ZERO, Address::repeat_byte(0x66)).await;
             assert_eq!(
                 checked.ok(),
                 none.then_some(None),

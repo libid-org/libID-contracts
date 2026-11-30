@@ -205,11 +205,12 @@ Other entry points:
   the wallet's `CALL_OVERHEAD`, from the wallet's gas snapshot. A simulation
   does not guarantee the refund: state can change between it and the block,
   so a relayer keeps a failure budget per wallet.
-- `wallet_target::check_target` — whether the factory and forwarder vouch
-  for an address as a factory wallet or an EIP-7702 account, and its
-  `Release`; `None` for anything else, `Err` when the node cannot tell. A
-  target that halts gives `None` only on a node that reports the halt as
-  -32003, as anvil 1.8.5 and reth do.
+- `wallet_target::check_target` — whether the factory vouches for an
+  address as a factory wallet, and its `Release`; `None` for anything else,
+  an EIP-7702 account included, `Err` when the node cannot tell. It calls the
+  target only when its release slot names a release the factory published;
+  a target that then halts gives `None` only on a node that reports the halt
+  as -32003, as anvil 1.8.5 and reth do.
 
 ## Example: sign and send a wallet batch directly
 

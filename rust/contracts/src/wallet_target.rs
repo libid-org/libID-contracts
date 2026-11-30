@@ -1,6 +1,5 @@
 //! Whether the wallet contracts vouch for an address as one of their
-//! wallets: a factory wallet, or an EIP-7702 account delegated to the
-//! forwarder, either on a release the factory published.
+//! factory wallets, on a release the factory published.
 
 use alloy::{
     primitives::{
@@ -27,7 +26,7 @@ use crate::{
 pub const RELEASE_SLOT: B256 =
     b256!("0xe1dba8fb066a3b169f681c6818aeab86343e7484c7e0cee1cbf00e41a55c2800");
 
-/// The code of an EIP-7702 account delegated to an address follows this.
+/// The code of an EIP-7702 account starts with this.
 const DELEGATION_PREFIX: [u8; 3] = [0xef, 0x01, 0x00];
 
 /// A wallet's release slot.
@@ -41,11 +40,10 @@ pub struct Release {
 
 /// A wallet the contracts vouch for, and its release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Target {
     /// A `WalletFactory` wallet at the address its genesis identity fixes.
     FactoryWallet(Release),
-    /// An EIP-7702 account delegated to the `WalletForwarder`.
-    Account(Release),
 }
 
 /// The release slot of `wallet`.
@@ -62,36 +60,30 @@ pub async fn read_release<P: Provider>(provider: &P, wallet: Address) -> Result<
     })
 }
 
-/// Whether `factory` and `forwarder` vouch for `target`, and its release.
-/// `None` for anything else, including an account whose `genesisIdentity`
-/// reverts or answers junk, or halts where the node reports a halt as -32003
-/// (anvil 1.8.5, reth); `Err` when the node gives no answer or any other
-/// error, a halt anvil 1.7.1 reports as -32603 or geth as -32000 included.
+/// Whether `factory` vouches for `target`, and its release. `None` for
+/// anything else: no code, an EIP-7702 account, a release slot naming no
+/// release `factory` published, or a `genesisIdentity` that reverts, answers
+/// junk or names another address. Only a contract whose release slot names a
+/// published release is called. If its `genesisIdentity` halts, that is
+/// `None` where the node reports the halt as -32003 (anvil 1.8.5, reth) and
+/// `Err` where it uses a code that also means a node error (anvil 1.7.1
+/// -32603, geth -32000). `Err` too when the node gives no answer.
 pub async fn check_target<P: Provider>(
     provider: &P,
     factory: Address,
-    forwarder: Address,
     target: Address,
 ) -> Result<Option<Target>> {
     let code = provider.get_code_at(target).await.map_err(|e| Error::Rpc {
         detail: format!("failed to read the code of {target}: {e}"),
     })?;
-    let delegated = code.len() == 23 && code.starts_with(&DELEGATION_PREFIX);
-    let kind: fn(Release) -> Target = if code.is_empty() {
+    if code.is_empty() || code.starts_with(&DELEGATION_PREFIX) {
         return Ok(None);
-    } else if !delegated {
-        if !is_factory_wallet(provider, factory, target).await? {
-            return Ok(None);
-        }
-        Target::FactoryWallet
-    } else if code[3..] == forwarder[..] {
-        Target::Account
-    } else {
+    }
+    let Some(release) = published_release(provider, factory, target).await? else {
         return Ok(None);
     };
-    Ok(published_release(provider, factory, target)
-        .await?
-        .map(kind))
+    let vouched = is_factory_wallet(provider, factory, target).await?;
+    Ok(vouched.then_some(Target::FactoryWallet(release)))
 }
 
 /// The release of `target`, when `factory` published it.
@@ -169,7 +161,7 @@ mod tests {
             .await
             .unwrap();
         for target in [Address::repeat_byte(0x99), stack.escrow] {
-            let vouched = check_target(&provider, stack.factory, stack.forwarder, target);
+            let vouched = check_target(&provider, stack.factory, target);
             assert_eq!(vouched.await.unwrap(), None, "{target}");
         }
     }
