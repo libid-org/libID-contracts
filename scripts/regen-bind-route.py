@@ -190,7 +190,9 @@ def rust_route(route: Route) -> list[str]:
         "/// decoded by the first error set on the route that declares its selector.",
         "/// Many selectors are declared by several contracts, so the variant names",
         "/// the error set, not the contract that reverted;",
-        f"/// [`{error}::contracts`] lists every contract that could have.",
+        f"/// [`{error}::contracts`] lists every contract that could have. A",
+        "/// contract the route gains adds a variant.",
+        "#[non_exhaustive]",
         f"pub enum {error} {{",
     ]
     for hop in route.decoded:

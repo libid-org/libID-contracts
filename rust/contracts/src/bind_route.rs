@@ -44,7 +44,9 @@ pub(crate) type Decode<E> = fn(&[u8]) -> Option<E>;
 /// decoded by the first error set on the route that declares its selector.
 /// Many selectors are declared by several contracts, so the variant names
 /// the error set, not the contract that reverted;
-/// [`BindError::contracts`] lists every contract that could have.
+/// [`BindError::contracts`] lists every contract that could have. A
+/// contract the route gains adds a variant.
+#[non_exhaustive]
 pub enum BindError {
     /// `IdentityRegistry`.
     Registry(IdentityRegistryErrors),
@@ -153,7 +155,9 @@ impl BindError {
 /// decoded by the first error set on the route that declares its selector.
 /// Many selectors are declared by several contracts, so the variant names
 /// the error set, not the contract that reverted;
-/// [`WalletRegistryError::contracts`] lists every contract that could have.
+/// [`WalletRegistryError::contracts`] lists every contract that could have. A
+/// contract the route gains adds a variant.
+#[non_exhaustive]
 pub enum WalletRegistryError {
     /// `WalletRegistry`.
     Registry(WalletRegistryErrors),
