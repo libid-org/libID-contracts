@@ -78,7 +78,8 @@ const LANDED_GAS: u64 = 50_000;
 #[derive(Clone, Default)]
 struct Sent(Arc<Mutex<Vec<Request>>>);
 
-/// One request as a transport saw it: its method and the block it names.
+/// One request as a transport saw it: its method and, for a state read, the
+/// block it names.
 struct Request {
     method: String,
     block: Option<BlockId>,
@@ -87,15 +88,20 @@ struct Request {
 impl Sent {
     fn record(&self, request: &SerializedRequest) {
         let at = match request.method() {
-            "eth_getStorageAt" => 2,
-            _ => 1,
+            "eth_getStorageAt" => Some(2),
+            "eth_call"
+            | "eth_estimateGas"
+            | "eth_getCode"
+            | "eth_getTransactionCount"
+            | "eth_getBalance" => Some(1),
+            _ => None,
         };
         let params: Vec<Box<RawValue>> = request
             .params()
             .map(|raw| serde_json::from_str(raw.get()).expect("params"))
             .unwrap_or_default();
-        let block = params
-            .get(at)
+        let block = at
+            .and_then(|at| params.get(at))
             .map(|raw| serde_json::from_str(raw.get()).expect("block"));
         self.0.lock().expect("sent").push(Request {
             method: request.method().to_string(),
@@ -408,6 +414,11 @@ async fn on_anvil_a_read_after_a_send_goes_out_at_the_receipts_block() {
         .await
         .expect("web3_clientVersion passes");
     assert!(version.starts_with("anvil"), "{version}");
+    provider
+        .get_block_by_number(BlockNumberOrTag::Latest)
+        .await
+        .expect("eth_getBlockByNumber passes")
+        .expect("a head block");
 
     let explicit = BlockId::number(1);
     provider
