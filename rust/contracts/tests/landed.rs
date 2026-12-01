@@ -445,3 +445,40 @@ async fn on_anvil_a_read_after_a_send_goes_out_at_the_receipts_block() {
         "an explicit block passes"
     );
 }
+
+#[tokio::test]
+async fn an_older_receipt_never_lowers_the_landed_block() {
+    let anvil = Anvil::new().spawn();
+    let (provider, sent) = on_anvil(anvil.endpoint_url(), anvil.keys()[0].clone().into());
+    let paid = TransactionRequest::default()
+        .with_to(SOMEONE)
+        .with_value(U256::from(7));
+    let first = provider
+        .send_transaction(paid.clone())
+        .await
+        .expect("send")
+        .get_receipt()
+        .await
+        .expect("receipt");
+    let newest = provider
+        .send_transaction(paid)
+        .await
+        .expect("send")
+        .get_receipt()
+        .await
+        .expect("receipt")
+        .block_number
+        .expect("mined");
+    assert!(newest > first.block_number.expect("mined"));
+    provider
+        .get_transaction_receipt(first.transaction_hash)
+        .await
+        .expect("receipt")
+        .expect("mined");
+    provider.get_balance(SOMEONE).await.expect("balance");
+    assert_eq!(
+        sent.blocks("eth_getBalance").last(),
+        Some(&Some(BlockId::number(newest))),
+        "the newest receipt's block, not the older one fetched last"
+    );
+}
