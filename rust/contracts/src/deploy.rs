@@ -103,7 +103,8 @@ pub trait Mined: Sized {
     /// effects at this block, not at `latest`, cannot land on a
     /// load-balanced backend that is a block behind: such a backend answers
     /// an error. By number, not hash: a backend that replaced the block
-    /// names a hash the canonical chain does not know.
+    /// names a hash the canonical chain does not know. The reads a caller
+    /// makes next go out at this number through [`crate::landed::Landed`].
     fn block(&self) -> BlockId;
 }
 
