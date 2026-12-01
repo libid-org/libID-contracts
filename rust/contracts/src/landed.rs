@@ -120,6 +120,10 @@ const COMPUTE_UNITS_PER_SECOND: u64 = 330;
 
 /// The layer: the newest block number a receipt named, shared by every
 /// service it builds, so clones of one client pin alike.
+///
+/// The block rises only on a receipt, so a long run of reads with no send
+/// reads an ever older block; a backend that prunes state answers those with
+/// an error such as `missing trie node`, which halts the caller.
 #[derive(Clone, Debug, Default)]
 pub struct Landed {
     block: Arc<AtomicU64>,
@@ -280,19 +284,37 @@ where
     }
 }
 
+/// The answers backends give for a block above their head: an error code and
+/// a text the message contains. Each was seen on a chain the apply deploys to.
+const MISSING: [(i64, &str); 8] = [
+    // Optimism, Arc
+    (-32001, "block not found"),
+    // Avalanche: `block not found: not accepted yet`
+    (-32000, "block not found"),
+    // Polygon, geth
+    (-32000, "header not found"),
+    // anvil
+    (-32602, "BlockOutOfRangeError"),
+    // Monad rpc.monad.xyz
+    (-32602, "Block requested not found"),
+    // Monad rpc2.monad.xyz, whose text differs per method
+    (-32014, "Block requested not found"),
+    (-32014, "header not found"),
+    (-32014, "Unknown block number"),
+];
+
 /// Whether an RPC error is a backend's answer for a block above its head.
 pub trait BlockMissing {
-    /// `-32001 block not found` (mainnet.optimism.io), `-32000 header not
-    /// found` (geth, Arbitrum) or anvil's `-32602 BlockOutOfRangeError`.
+    /// One of the answers in `MISSING`.
     fn block_missing(&self) -> bool;
 }
 
 impl BlockMissing for TransportError {
     fn block_missing(&self) -> bool {
         self.as_error_resp().is_some_and(|e| {
-            (e.code == -32001 && e.message.contains("block not found"))
-                || (e.code == -32000 && e.message.contains("header not found"))
-                || (e.code == -32602 && e.message.starts_with("BlockOutOfRangeError"))
+            MISSING
+                .iter()
+                .any(|&(code, text)| e.code == code && e.message.contains(text))
         })
     }
 }

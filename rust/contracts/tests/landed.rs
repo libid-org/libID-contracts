@@ -301,6 +301,19 @@ fn block_missing_matches_only_a_block_above_the_head() {
     )
     .block_missing());
     assert!(answer(-32000, "header not found").block_missing());
+    assert!(
+        answer(-32000, "block not found: not accepted yet: block 75000000")
+            .block_missing()
+    );
+    assert!(answer(
+        -32602,
+        "Block requested not found. Request might be querying historical state that is not available."
+    )
+    .block_missing());
+    assert!(answer(-32014, "Block requested not found.").block_missing());
+    assert!(answer(-32014, "header not found").block_missing());
+    assert!(answer(-32014, "Unknown block number").block_missing());
+    assert!(!answer(-32602, "invalid params").block_missing());
     assert!(!answer(-32000, "nonce too low").block_missing());
     assert!(!answer(3, "execution reverted").block_missing());
     assert!(!answer(-32001, "Resource not found").block_missing());
