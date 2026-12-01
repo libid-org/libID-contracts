@@ -99,9 +99,11 @@ pub trait Mined: Sized {
     /// receipt alone says nothing landed.
     fn succeeded(self, label: &str) -> Result<Self>;
 
-    /// The block the transaction was mined in. A read of its effects at
-    /// this block, not at `latest`, cannot land on a load-balanced
-    /// backend that is a block behind: such a backend answers an error.
+    /// The block the transaction was mined in, by number. A read of its
+    /// effects at this block, not at `latest`, cannot land on a
+    /// load-balanced backend that is a block behind: such a backend answers
+    /// an error. By number, not hash: a backend that replaced the block
+    /// names a hash the canonical chain does not know.
     fn block(&self) -> BlockId;
 }
 
@@ -118,7 +120,7 @@ impl Mined for TransactionReceipt {
     }
 
     fn block(&self) -> BlockId {
-        self.block_hash.map_or(BlockId::latest(), BlockId::hash)
+        self.block_number.map_or(BlockId::latest(), BlockId::number)
     }
 }
 
@@ -380,12 +382,92 @@ async fn code_present<P: Provider>(
 
 #[cfg(test)]
 mod tests {
-    use alloy::primitives::{
-        keccak256,
-        U256,
+    use alloy::{
+        primitives::{
+            address,
+            b256,
+            keccak256,
+            U256,
+        },
+        providers::ProviderBuilder,
     };
 
     use super::*;
+
+    /// Init code that deploys the one-byte runtime `0xfe`.
+    const INIT_CODE: [u8; 13] = [
+        0x60, 0x01, 0x60, 0x0c, 0x60, 0x00, 0x39, 0x60, 0x01, 0x60, 0x00, 0xf3, 0xfe,
+    ];
+    /// A block hash anvil never made, as a backend that replaced the block
+    /// names it in a receipt.
+    const UNKNOWN_HASH: B256 =
+        b256!("9deb44ed00000000000000000000000000000000000000000000000000000000");
+
+    /// [`INIT_CODE`] deployed through the CREATE2 deployer on a fresh anvil:
+    /// the provider, the deployed address and the receipt, its block hash
+    /// replaced by [`UNKNOWN_HASH`].
+    async fn deployed_under_an_unknown_hash(
+    ) -> (impl Provider, Address, TransactionReceipt) {
+        let provider = ProviderBuilder::new().connect_anvil_with_wallet();
+        let mut input = B256::ZERO.to_vec();
+        input.extend_from_slice(&INIT_CODE);
+        let tx = TransactionRequest::default()
+            .with_to(CREATE2_DEPLOYER)
+            .with_input(Bytes::from(input));
+        let mut receipt = provider
+            .send_transaction(tx)
+            .await
+            .expect("send")
+            .get_receipt()
+            .await
+            .expect("receipt")
+            .succeeded("CREATE2 deploy")
+            .expect("deployed");
+        receipt.block_hash = Some(UNKNOWN_HASH);
+        let deployed = CREATE2_DEPLOYER.create2(B256::ZERO, keccak256(INIT_CODE));
+        (provider, deployed, receipt)
+    }
+
+    /// Both callers, `deploy_via_create2`'s code check and `upgrade_uups`'s
+    /// implementation check, read at the receipt's block number. The fixture
+    /// is mainnet.optimism.io's `eth_getTransactionReceipt` of the
+    /// LibidFactory deploy 0x5f0972fe…6276.
+    #[test]
+    fn a_receipt_names_its_block_by_number_and_latest_without_one() {
+        let mut receipt: TransactionReceipt =
+            serde_json::from_str(include_str!("../tests/fixtures/receipt.json"))
+                .expect("receipt");
+        assert_eq!(receipt.block(), BlockId::number(160_267_706));
+        receipt.block_number = None;
+        receipt.block_hash = None;
+        assert_eq!(receipt.block(), BlockId::latest());
+    }
+
+    #[tokio::test]
+    async fn landed_code_reads_at_a_receipt_whose_hash_the_node_does_not_know() {
+        let (provider, deployed, receipt) = deployed_under_an_unknown_hash().await;
+        let present = code_present(&provider, deployed, receipt.block(), "test").await;
+        assert!(
+            present.expect("read at the receipt's block"),
+            "the code landed"
+        );
+    }
+
+    #[tokio::test]
+    async fn absent_code_reads_as_absent_at_that_receipt() {
+        let (provider, _, receipt) = deployed_under_an_unknown_hash().await;
+        let empty = address!("00000000000000000000000000000000000000ff");
+        let present = code_present(&provider, empty, receipt.block(), "test").await;
+        assert!(!present.expect("read at the receipt's block"));
+    }
+
+    #[tokio::test]
+    async fn a_block_past_the_head_is_an_error_never_empty_code() {
+        let (provider, deployed, receipt) = deployed_under_an_unknown_hash().await;
+        let ahead = BlockId::number(receipt.block_number.expect("mined") + 1);
+        let read = code_present(&provider, deployed, ahead, "test").await;
+        assert!(matches!(read, Err(Error::Rpc { .. })), "{read:?}");
+    }
 
     /// The slot is the one EIP-1967 derives, not a mistyped copy.
     #[test]
