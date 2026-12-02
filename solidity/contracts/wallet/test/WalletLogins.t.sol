@@ -918,7 +918,7 @@ contract WalletLoginsTest is WalletSuite {
         }
     }
 
-    /// TEST-COMMON-02D: link entries naming chains A and B; each chain takes its own entry.
+    /// TEST-CHAIN-08: link entries naming chains A and B; each chain takes its own entry.
     function test_entriesForTwoChainsAreAcceptedOnEach() public {
         address w = _fresh();
         (uint256 a, uint256 b) = (vm.getChainId(), vm.getChainId() + 1);
