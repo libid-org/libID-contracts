@@ -44,6 +44,12 @@ pub struct WalletGas {
     #[serde(rename = "verify(tail)")]
     #[serde_as(as = "DisplayFromStr")]
     tail: u64,
+    #[serde(rename = "rules(refund)")]
+    #[serde_as(as = "DisplayFromStr")]
+    rules_refund: u64,
+    #[serde(rename = "rules(per call)")]
+    #[serde_as(as = "DisplayFromStr")]
+    rules_per_call: u64,
     #[serde(rename = "CALL_OVERHEAD")]
     #[serde_as(as = "DisplayFromStr")]
     call_overhead: u64,
@@ -80,6 +86,16 @@ impl WalletGas {
         self.tail
     }
 
+    /// The rules check of a batch of `n_calls` below quorum, as measured: a
+    /// native refund's first spend, and for each further call a 68-byte
+    /// ERC-20 `transfer`'s first spend with its depth-4 scope proof.
+    pub fn rules(&self, n_calls: u64) -> u64 {
+        let more = self
+            .rules_per_call
+            .saturating_mul(n_calls.saturating_sub(1));
+        self.rules_refund.saturating_add(more)
+    }
+
     /// `CALL_OVERHEAD` of `wallet/IWebWallet.sol`: the gas the wallet requires
     /// beyond call `i`'s signed `callGas[i]` before it. A transaction gives
     /// call `i` its floor when its gas is at least
@@ -103,6 +119,8 @@ mod tests {
             "verify(WebAuthn)",
             "verify(P-256)",
             "verify(tail)",
+            "rules(refund)",
+            "rules(per call)",
             "CALL_OVERHEAD",
         ] {
             let renamed = VENDORED.replace(&format!("\"{name}\""), "\"renamed\"");
@@ -122,6 +140,8 @@ mod tests {
             "verify(WebAuthn)",
             "verify(P-256)",
             "verify(tail)",
+            "rules(refund)",
+            "rules(per call)",
             "CALL_OVERHEAD",
         ];
         let snapshot: std::collections::BTreeMap<_, _> = rows
@@ -136,8 +156,25 @@ mod tests {
             gas.verify(KeyKind::WebAuthn),
             gas.verify(KeyKind::P256),
             gas.verify_tail(),
+            gas.rules(1),
+            gas.rules(2) - gas.rules(1),
             gas.call_overhead(),
         ];
-        assert_eq!(read, [1, 2, 3, 4, 5]);
+        assert_eq!(read, [1, 2, 3, 4, 5, 6, 7]);
+    }
+
+    /// By hand: 100 + 11 (n - 1), never below 1 call's, saturating.
+    #[test]
+    fn rules_adds_each_further_call_and_saturates() {
+        let gas = WalletGas {
+            rules_refund: 100,
+            rules_per_call: 11,
+            ..WalletGas::vendored()
+        };
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(|n| gas.rules(n)),
+            [100, 100, 111, 122, 133]
+        );
+        assert_eq!(gas.rules(u64::MAX), u64::MAX);
     }
 }
