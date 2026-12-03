@@ -204,7 +204,8 @@ Other entry points:
   spend; a deeper proof or a larger call costs more), and `call_overhead()`,
   the wallet's `CALL_OVERHEAD`, from the wallet's gas snapshot. A simulation
   does not guarantee the refund: state can change between it and the block,
-  so a relayer keeps a failure budget per wallet.
+  so a relayer bounds what a failed batch can cost it, for example by
+  booking the loss as a debt of the wallet's genesis identity.
 - `wallet_target::check_target` — whether the factory vouches for an
   address as a factory wallet, and its `Release`; `None` for anything else,
   an EIP-7702 account included, `Err` when the node cannot tell. It calls the
