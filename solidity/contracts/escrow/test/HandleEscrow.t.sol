@@ -477,6 +477,19 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         vm.stopPrank();
     }
 
+    /// A source platform without a source id is refused by both functions before the registry
+    /// is asked anything.
+    function test_aSourcePlatformWithoutAnIdIsRefused() public {
+        bytes32 nowhere = keccak256("nowhere");
+        bytes memory refused = abi.encodeWithSelector(HandleEscrow.SourceWithoutId.selector, X);
+        vm.startPrank(sender);
+        vm.expectRevert(refused);
+        escrow.depositWithSource{value: 1 ether}(nowhere, aliceNode, NATIVE, 1 ether, X, 0);
+        vm.expectRevert(refused);
+        escrow.depositToHandleWithSource{value: 1 ether}(nowhere, "Alice", NATIVE, 1 ether, X, 0);
+        vm.stopPrank();
+    }
+
     /// The legacy events log what the escrow logged before `source`: topic0 of the signature
     /// literals, the three indexed fields as topics, the rest as data.
     function test_theLegacyEventsKeepTheirShape() public {

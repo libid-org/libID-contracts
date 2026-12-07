@@ -19,9 +19,19 @@ escrow.refund(handleNode, token, recipient);   // the sender, from refundableAt,
 `depositToHandle` with two more arguments: `sourcePlatform`, the platform key
 of the post the deposit pays for, and `sourceId`, the post's id. `Deposited`
 and `Forwarded` log both as given; `deposit` and `depositToHandle` log
-`(bytes32(0), bytes32(0))`, no source. A non-zero `sourceId` with a zero
-`sourcePlatform` reverts `SourceIdWithoutPlatform(sourceId)`. The escrow
-parses nothing else and stores nothing.
+`(bytes32(0), bytes32(0))`, no source. The pair is both zero or both
+non-zero: a zero platform with an id reverts
+`SourceIdWithoutPlatform(sourceId)`, a platform with a zero id reverts
+`SourceWithoutId(sourcePlatform)`. The escrow parses nothing else and stores
+nothing.
+
+`ILibIDEscrow` has no source functions, so deposits through `LibID` and the
+referral splitter log no source.
+
+```solidity
+bytes32 post = bytes32(uint256(1866000000000000000));
+escrow.depositWithSource{value: amount}(platformId, handleNode, escrow.NATIVE(), amount, PLATFORM_X, post);
+```
 
 `sourceId` holds one of two encodings:
 
@@ -30,23 +40,23 @@ parses nothing else and stores nothing.
 - a text id of up to 32 bytes, such as a YouTube video's, is left-aligned and
   zero-padded.
 
-The libID spec defines, per platform, which encoding applies and the link
-template. For X the link is `https://x.com/i/status/<sourceId>`, the id in
-decimal.
+The libID spec will define, per platform, which encoding applies and the
+link template. It does not yet, so readers render no source links until it
+does. Then a reader builds the link from the platform's template only, and
+shows none for a platform the spec does not define or an id that does not
+match its platform's format.
 
-```solidity
-bytes32 post = bytes32(uint256(1866000000000000000));
-escrow.depositWithSource{value: amount}(platformId, handleNode, escrow.NATIVE(), amount, PLATFORM_X, post);
-```
+A source is only what the sender claims the deposit is for. Anyone can log
+any pair, in the native token too, so it proves neither that the post exists
+nor that it relates to the handle:
 
-Readers build the link from the platform's template and show nothing else the
-sender wrote. They show no link for a platform the spec does not define, or
-for an id that does not match its platform's id format. Anyone can log any
-pair with a 1-wei deposit, so a source says what the sender claims the
-deposit is for, not that the post exists or relates to the handle.
+- Key anything deduplicated or marked "already paid" by `sender` as well as
+  the source. Otherwise a 1-wei deposit naming the same post blocks the real
+  payment.
+- Before showing a source, require a minimum amount, a known sender, or both.
 
-A source names its post, so a deposit by node with a source still discloses
-what it relates to: the post shows its author.
+A source names its post, whose author and mentions are public, so it can
+reveal whom a deposit by node pays.
 
 ## Logs before the source
 

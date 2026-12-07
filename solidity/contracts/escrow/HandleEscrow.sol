@@ -166,6 +166,8 @@ contract HandleEscrow is
     error PlatformAcceptsNoBindings(bytes32 platformId);
     /// A deposit names a source id but no source platform.
     error SourceIdWithoutPlatform(bytes32 sourceId);
+    /// A deposit names a source platform but no source id.
+    error SourceWithoutId(bytes32 sourcePlatform);
 
     // ─── Setup ──────────────────────────────────────────────────────
 
@@ -230,8 +232,10 @@ contract HandleEscrow is
     /// @notice `deposit`, logging what it pays for in its `Deposited` or `Forwarded`: post
     ///         `sourceId` on platform `sourcePlatform`, or zero for none. `sourceId` is a
     ///         numeric id as a big-endian integer, or a text id left-aligned; the libID spec
-    ///         says which per platform. Reverts `SourceIdWithoutPlatform` for a non-zero
-    ///         `sourceId` with a zero `sourcePlatform`; nothing else is checked.
+    ///         is to say which per platform. The pair is both zero or both non-zero: reverts
+    ///         `SourceIdWithoutPlatform` or `SourceWithoutId` otherwise; nothing else is checked.
+    ///         The post's author and mentions are public, so a source can reveal whom a
+    ///         deposit by node pays.
     function depositWithSource(
         bytes32 platformId,
         bytes32 handleNode,
@@ -261,6 +265,7 @@ contract HandleEscrow is
 
     function _checkSource(bytes32 sourcePlatform, bytes32 sourceId) private pure {
         if (sourcePlatform == 0 && sourceId != 0) revert SourceIdWithoutPlatform(sourceId);
+        if (sourcePlatform != 0 && sourceId == 0) revert SourceWithoutId(sourcePlatform);
     }
 
     function _deposit(
