@@ -36,3 +36,28 @@ pub use inner::HandleEscrow;
 /// a `source`, as proxies upgraded from older code logged them. A log reader
 /// decodes these beside [`HandleEscrow`]'s.
 pub use legacy_events::IHandleEscrowLegacyEvents;
+
+#[cfg(test)]
+mod tests {
+    use super::IHandleEscrowLegacyEvents::{
+        Deposited,
+        Forwarded,
+    };
+    use alloy::{
+        primitives::b256,
+        sol_types::SolEvent,
+    };
+
+    /// The topic0s deployed escrows log before the source.
+    #[test]
+    fn legacy_events_keep_the_deployed_topics() {
+        assert_eq!(
+            Deposited::SIGNATURE_HASH,
+            b256!("590730108e214366abd2912d060c6195480c59b924619145601d0d07ab14a61d")
+        );
+        assert_eq!(
+            Forwarded::SIGNATURE_HASH,
+            b256!("afdf4d834a7c59206d8f48e1bb08e8625d11809b936b1eea92c3333534bdf7c3")
+        );
+    }
+}
