@@ -14,8 +14,15 @@ import {IHandleEscrowLegacyEvents} from "../IHandleEscrowLegacyEvents.sol";
 /// @notice Upgrades a deployed escrow proxy on a fork to this source. Balances, rounds and
 ///         contributions the deployed code wrote read back unchanged, `deposit` still works
 ///         and logs no source, and the source functions log theirs.
-/// @dev Runs only with `FORK_RPC_URL` and `FORK_HANDLE_ESCROW` set, e.g. a network's RPC and
-///      its `handle_escrow`. Holders are mocked on the registry's `handleBinding`.
+/// @dev A manual check, run once per network before upgrading its proxy; CI skips it. It fails
+///      by design once that proxy runs the source code. From `solidity/`, with the network's
+///      RPC and the `handle_escrow` of its chain-configurations network file:
+///
+///      FORK_RPC_URL=<rpc> FORK_HANDLE_ESCROW=<handle_escrow> \
+///      forge test --match-path contracts/escrow/test/HandleEscrowUpgradeFork.t.sol
+///
+///      Skips when the forked registry takes no X bindings. Holders are mocked on the
+///      registry's `handleBinding`.
 contract HandleEscrowUpgradeForkTest is Test {
     HandleEscrow escrow;
     IIdentityRegistry registry;
@@ -42,6 +49,7 @@ contract HandleEscrowUpgradeForkTest is Test {
         registry = escrow.registry();
         owner = escrow.owner();
         native = escrow.NATIVE();
+        vm.skip(!registry.acceptsBindings(X), "the forked registry takes no X bindings");
         vm.deal(depositor, 10 ether);
     }
 
@@ -74,6 +82,12 @@ contract HandleEscrowUpgradeForkTest is Test {
     }
 
     function test_anUpgradeKeepsTheBooksAndAddsTheSourceFunctions() public {
+        vm.prank(depositor);
+        (bool served,) = address(escrow).call{value: 1 ether}(
+            abi.encodeCall(HandleEscrow.depositWithSource, (X, openNode, native, 1 ether, X, POST))
+        );
+        assertFalse(served, "the proxy already takes a source: run this before upgrading it");
+
         // claimedNode: round 0 claimed, 2 ether booked in round 1. openNode: 1 ether in round 0.
         // The deployed code logs the legacy `Deposited`.
         uint64 refundableAt = uint64(block.timestamp + escrow.REFUND_GRACE());
@@ -89,11 +103,6 @@ contract HandleEscrowUpgradeForkTest is Test {
         _depositBefore(claimedNode, 2 ether);
         _depositBefore(openNode, 1 ether);
         bytes memory before = _state();
-        vm.prank(depositor);
-        (bool served,) = address(escrow).call{value: 1 ether}(
-            abi.encodeCall(HandleEscrow.depositWithSource, (X, openNode, native, 1 ether, X, POST))
-        );
-        assertFalse(served, "the deployed code already takes a source");
 
         HandleEscrow impl = new HandleEscrow();
         vm.prank(owner);
