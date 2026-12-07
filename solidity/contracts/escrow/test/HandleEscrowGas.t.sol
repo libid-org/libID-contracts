@@ -14,10 +14,10 @@ import {StubPlatformVerifier} from "../../identity/test/StubPlatformVerifier.sol
 import {TestNodes} from "../../identity/test/TestNodes.sol";
 import {HandleEscrow, NATIVE_TOKEN} from "../HandleEscrow.sol";
 
-/// @notice The gas of a first native deposit to a node (`vm.lastFrameGas`), escrowed and paid
+/// @notice The gas of a native deposit to a node (`vm.lastFrameGas`), escrowed and paid
 ///         through, recorded in `snapshots/deposit.json` by `FOUNDRY_PROFILE=gas forge test`.
 ///         The call frame only: the transaction's intrinsic and calldata gas are not counted.
-contract HandleEscrowGasTest is Test {
+abstract contract HandleEscrowGasBase is Test {
     string constant GROUP = "deposit";
 
     bytes32 constant X = CeremonyProfile.PLATFORM_X;
@@ -32,7 +32,7 @@ contract HandleEscrowGasTest is Test {
 
     HandleEscrow escrow;
 
-    function setUp() public {
+    function setUp() public virtual {
         IdentityRegistry registry = IdentityRegistry(
             address(
                 new ERC1967Proxy(address(new IdentityRegistry()), abi.encodeCall(IdentityRegistry.initialize, (owner)))
@@ -76,6 +76,23 @@ contract HandleEscrowGasTest is Test {
         vm.warp(1_000_000);
     }
 
+    function _deposit(bytes32 node, string memory name) internal {
+        vm.prank(sender);
+        escrow.deposit{value: 1}(X, node, NATIVE_TOKEN, 1);
+        vm.snapshotValue(GROUP, name, vm.lastFrameGas().gasTotalUsed);
+    }
+
+    function _depositWithSource(bytes32 node, string memory name) internal {
+        vm.prank(sender);
+        escrow.depositWithSource{value: 1}(X, node, NATIVE_TOKEN, 1, X, POST);
+        vm.snapshotValue(GROUP, name, vm.lastFrameGas().gasTotalUsed);
+    }
+}
+
+/// @notice The escrow's first deposit ever. It includes the first write of the reentrancy
+///         guard's slot (about 20,000 gas), and paid through, the new-account charge (25,000)
+///         for a holder with no balance.
+contract HandleEscrowGasTest is HandleEscrowGasBase {
     function test_deposit() public {
         _deposit(openNode, "deposit(escrowed)");
     }
@@ -91,16 +108,23 @@ contract HandleEscrowGasTest is Test {
     function test_depositWithSourceForwarded() public {
         _depositWithSource(heldNode, "depositWithSource(forwarded)");
     }
+}
 
-    function _deposit(bytes32 node, string memory name) private {
+/// @notice A deposit after the escrow's first: the sender adds to its own contribution to the
+///         node, and a holder with a balance is paid through.
+contract HandleEscrowSteadyGasTest is HandleEscrowGasBase {
+    function setUp() public override {
+        super.setUp();
         vm.prank(sender);
-        escrow.deposit{value: 1}(X, node, NATIVE_TOKEN, 1);
-        vm.snapshotValue(GROUP, name, vm.lastFrameGas().gasTotalUsed);
+        escrow.deposit{value: 1}(X, openNode, NATIVE_TOKEN, 1);
+        vm.deal(holder, 1);
     }
 
-    function _depositWithSource(bytes32 node, string memory name) private {
-        vm.prank(sender);
-        escrow.depositWithSource{value: 1}(X, node, NATIVE_TOKEN, 1, X, POST);
-        vm.snapshotValue(GROUP, name, vm.lastFrameGas().gasTotalUsed);
+    function test_deposit() public {
+        _deposit(openNode, "deposit(escrowed, again)");
+    }
+
+    function test_depositForwarded() public {
+        _deposit(heldNode, "deposit(forwarded, funded holder)");
     }
 }
