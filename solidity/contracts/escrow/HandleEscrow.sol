@@ -42,6 +42,9 @@ contract HandleEscrow is
     /// @notice How long a deposit stays claimable before its sender can refund it.
     uint256 public constant REFUND_GRACE = 30 days;
 
+    /// @notice The longest `source` a deposit takes, in bytes.
+    uint256 public constant MAX_SOURCE_LENGTH = 256;
+
     /// @notice One sender's balance for a node and token in one round.
     struct Contribution {
         uint192 amount;
@@ -77,24 +80,30 @@ contract HandleEscrow is
     /// @notice `sender` escrowed value for a node nobody holds, under `round`.
     ///         `amount` is what arrived; `sender`'s whole contribution is
     ///         refundable from `refundableAt` until the round's claim.
+    ///         `source` is the deposit's, unparsed: empty unless it came through a
+    ///         `WithSource` function.
     event Deposited(
         bytes32 indexed handleNode,
         address indexed token,
         address indexed sender,
         uint256 round,
         uint256 amount,
-        uint64 refundableAt
+        uint64 refundableAt,
+        string source
     );
 
     /// @notice `sender`'s deposit for a held node was paid straight to `holder`.
     ///         `amount` was asked for; `received` is what the holder gained.
+    ///         `source` is the deposit's, unparsed: empty unless it came through a
+    ///         `WithSource` function.
     event Forwarded(
         bytes32 indexed handleNode,
         address indexed token,
         address indexed sender,
         address holder,
         uint256 amount,
-        uint256 received
+        uint256 received,
+        string source
     );
 
     /// @notice The holder took what was held in one token, closing `round`.
@@ -156,6 +165,8 @@ contract HandleEscrow is
     error RenounceDisabled();
     /// A deposit to an unheld node on a platform nobody can bind now, so nobody could claim.
     error PlatformAcceptsNoBindings(bytes32 platformId);
+    /// A deposit's `source` is longer than `MAX_SOURCE_LENGTH` bytes.
+    error SourceTooLong(uint256 length);
 
     // ─── Setup ──────────────────────────────────────────────────────
 
@@ -200,7 +211,7 @@ contract HandleEscrow is
         payable
         nonReentrant
     {
-        _deposit(handleNode, platformId, token, amount);
+        _deposit(handleNode, platformId, token, amount, "");
     }
 
     /// @notice `deposit` to a handle given as text, which the calldata and the log
@@ -213,11 +224,45 @@ contract HandleEscrow is
         nonReentrant
     {
         bytes32 handleNode = _s().registry.handleNodeOf(platformId, handle);
-        _deposit(handleNode, platformId, token, amount);
+        _deposit(handleNode, platformId, token, amount, "");
         emit HandleRevealed(platformId, handleNode, HandleNode.fold(handle));
     }
 
-    function _deposit(bytes32 handleNode, bytes32 platformId, address token, uint256 amount) private {
+    /// @notice `deposit`, logging `source` in its `Deposited` or `Forwarded`: a URI of what
+    ///         it pays for, or empty. Reverts `SourceTooLong` for a `source` over
+    ///         `MAX_SOURCE_LENGTH` bytes.
+    function depositWithSource(
+        bytes32 platformId,
+        bytes32 handleNode,
+        address token,
+        uint256 amount,
+        string calldata source
+    ) external payable nonReentrant {
+        _checkSource(source);
+        _deposit(handleNode, platformId, token, amount, source);
+    }
+
+    /// @notice `depositToHandle`, logging `source` as `depositWithSource` does.
+    function depositToHandleWithSource(
+        bytes32 platformId,
+        string calldata handle,
+        address token,
+        uint256 amount,
+        string calldata source
+    ) external payable nonReentrant {
+        _checkSource(source);
+        bytes32 handleNode = _s().registry.handleNodeOf(platformId, handle);
+        _deposit(handleNode, platformId, token, amount, source);
+        emit HandleRevealed(platformId, handleNode, HandleNode.fold(handle));
+    }
+
+    function _checkSource(string calldata source) private pure {
+        if (bytes(source).length > MAX_SOURCE_LENGTH) revert SourceTooLong(bytes(source).length);
+    }
+
+    function _deposit(bytes32 handleNode, bytes32 platformId, address token, uint256 amount, string memory source)
+        private
+    {
         if (amount == 0) revert ZeroAmount();
         if (token == NATIVE) {
             if (msg.value != amount) revert ValueMismatch(amount, msg.value);
@@ -232,7 +277,7 @@ contract HandleEscrow is
             if (holder == msg.sender) revert PayingYourself(holder);
             uint256 received = _move(token, msg.sender, holder, amount);
             if (received == 0) revert ZeroAmount();
-            emit Forwarded(handleNode, token, msg.sender, holder, amount, received);
+            emit Forwarded(handleNode, token, msg.sender, holder, amount, received, source);
             return;
         }
 
@@ -248,7 +293,7 @@ contract HandleEscrow is
         // forge-lint: disable-next-line(unsafe-typecast)
         current[msg.sender] = Contribution({amount: uint192(total), refundableAt: refundableAt});
         $.held[handleNode][token] += credited;
-        emit Deposited(handleNode, token, msg.sender, round, credited, refundableAt);
+        emit Deposited(handleNode, token, msg.sender, round, credited, refundableAt, source);
     }
 
     // ─── Claiming ───────────────────────────────────────────────────

@@ -1108,10 +1108,12 @@ async fn escrows_value_against_an_unclaimed_handle() {
     );
     assert_eq!(node.0, PLATFORM_GITHUB.handle_node("Alice-1").unwrap());
 
-    // Escrowed for nobody; an unheld node refuses a claim with the bound error.
+    // Escrowed for nobody, logging its source; an unheld node refuses a claim
+    // with the bound error.
     let amount = U256::from(1_000_000_000_000_000_000u64);
+    let source = "https://x.com/i/status/1866000000000000000";
     let receipt = escrow
-        .deposit(platform_id, node, native, amount)
+        .depositWithSource(platform_id, node, native, amount, source.into())
         .value(amount)
         .send()
         .await
@@ -1138,9 +1140,18 @@ async fn escrows_value_against_an_unclaimed_handle() {
             deposited.sender,
             deposited.round,
             deposited.amount,
-            deposited.refundableAt
+            deposited.refundableAt,
+            deposited.source.as_str()
         ),
-        (node, native, deployer, U256::ZERO, amount, refundable_at)
+        (
+            node,
+            native,
+            deployer,
+            U256::ZERO,
+            amount,
+            refundable_at,
+            source
+        )
     );
     let contribution = escrow
         .contribution(node, native, deployer)
