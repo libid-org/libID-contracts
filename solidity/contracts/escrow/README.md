@@ -16,20 +16,37 @@ escrow.refund(handleNode, token, recipient);   // the sender, from refundableAt,
 ## Source
 
 `depositWithSource` and `depositToHandleWithSource` are `deposit` and
-`depositToHandle` with a `source` last: a URI of what the deposit pays for,
-such as the post it tips, or `""` for none. `Deposited` and `Forwarded` log it
-as given; `deposit` and `depositToHandle` log `""`. The escrow never parses it
-and stores nothing. A `source` over `MAX_SOURCE_LENGTH` (256) bytes reverts
-`SourceTooLong(length)`.
+`depositToHandle` with two more arguments: `sourcePlatform`, the platform key
+of the post the deposit pays for, and `sourceId`, the post's id. `Deposited`
+and `Forwarded` log both as given; `deposit` and `depositToHandle` log
+`(bytes32(0), bytes32(0))`, no source. A non-zero `sourceId` with a zero
+`sourcePlatform` reverts `SourceIdWithoutPlatform(sourceId)`. The escrow
+parses nothing else and stores nothing.
 
-The format is owned by the libID spec (to be added). An X post is
-`https://x.com/i/status/<id>`, which names no handle. A source that does name
-it, such as `https://x.com/<handle>/status/<id>`, puts the handle on chain even
-in a deposit by node.
+`sourceId` holds one of two encodings:
+
+- a numeric id, such as an X post's, is the big-endian unsigned integer in the
+  32 bytes;
+- a text id of up to 32 bytes, such as a YouTube video's, is left-aligned and
+  zero-padded.
+
+The libID spec defines, per platform, which encoding applies and the link
+template. For X the link is `https://x.com/i/status/<sourceId>`, the id in
+decimal.
 
 ```solidity
-escrow.depositWithSource{value: amount}(platformId, handleNode, escrow.NATIVE(), amount, "https://x.com/i/status/1866000000000000000");
+bytes32 post = bytes32(uint256(1866000000000000000));
+escrow.depositWithSource{value: amount}(platformId, handleNode, escrow.NATIVE(), amount, PLATFORM_X, post);
 ```
+
+Readers build the link from the platform's template and show nothing else the
+sender wrote. They show no link for a platform the spec does not define, or
+for an id that does not match its platform's id format. Anyone can log any
+pair with a 1-wei deposit, so a source says what the sender claims the
+deposit is for, not that the post exists or relates to the handle.
+
+A source names its post, so a deposit by node with a source still discloses
+what it relates to: the post shows its author.
 
 ## Logs before the source
 

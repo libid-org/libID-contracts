@@ -1111,9 +1111,20 @@ async fn escrows_value_against_an_unclaimed_handle() {
     // Escrowed for nobody, logging its source; an unheld node refuses a claim
     // with the bound error.
     let amount = U256::from(1_000_000_000_000_000_000u64);
-    let source = "https://x.com/i/status/1866000000000000000";
+    // An X post id is the big-endian integer in the 32 bytes.
+    let source_platform = keccak256(b"x");
+    let source_id = U256::from(1_866_000_000_000_000_000u64)
+        .to_be_bytes::<32>()
+        .into();
     let receipt = escrow
-        .depositWithSource(platform_id, node, native, amount, source.into())
+        .depositWithSource(
+            platform_id,
+            node,
+            native,
+            amount,
+            source_platform,
+            source_id,
+        )
         .value(amount)
         .send()
         .await
@@ -1141,7 +1152,8 @@ async fn escrows_value_against_an_unclaimed_handle() {
             deposited.round,
             deposited.amount,
             deposited.refundableAt,
-            deposited.source.as_str()
+            deposited.sourcePlatform,
+            deposited.sourceId
         ),
         (
             node,
@@ -1150,7 +1162,8 @@ async fn escrows_value_against_an_unclaimed_handle() {
             U256::ZERO,
             amount,
             refundable_at,
-            source
+            source_platform,
+            source_id
         )
     );
     let contribution = escrow
