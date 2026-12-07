@@ -13,6 +13,24 @@ escrow.claim(handleNode, tokens, recipient);   // the handle's holder
 escrow.refund(handleNode, token, recipient);   // the sender, from refundableAt, while unclaimed
 ```
 
+## Source
+
+`depositWithSource` and `depositToHandleWithSource` are `deposit` and
+`depositToHandle` with a `source` last: a URI of what the deposit pays for,
+such as the post it tips, or `""` for none. `Deposited` and `Forwarded` log it
+as given; `deposit` and `depositToHandle` log `""`. The escrow never parses it
+and stores nothing. A `source` over `MAX_SOURCE_LENGTH` (256) bytes reverts
+`SourceTooLong(length)`.
+
+The format is owned by the libID spec (to be added). An X post is
+`https://x.com/i/status/<id>`, which names no handle. A source that does name
+it, such as `https://x.com/<handle>/status/<id>`, puts the handle on chain even
+in a deposit by node.
+
+```solidity
+escrow.depositWithSource{value: amount}(platformId, handleNode, escrow.NATIVE(), amount, "https://x.com/i/status/1866000000000000000");
+```
+
 ## Who owns a deposit
 
 - A deposit belongs to `msg.sender`, the only address that can refund it, to
