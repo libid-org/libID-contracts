@@ -87,10 +87,10 @@ jobs:
         run: forge fmt --check
 
   # ---------------------------------------------------------------------------
-  # Gas: what verifying a claim costs, committed in solidity/snapshots/. This
-  # job remeasures under eden-testnet's rules (the `gas` profile in
-  # solidity/foundry.toml), writes the change against the base to the job
-  # summary, and fails when the committed numbers are stale.
+  # Gas: what verifying a claim and an escrow deposit cost, committed in
+  # solidity/snapshots/. This job remeasures under eden-testnet's rules (the
+  # `gas` profile in solidity/foundry.toml), writes the change against the base
+  # to the job summary, and fails when the committed numbers are stale.
   # ---------------------------------------------------------------------------
   gas:
     name: Gas

@@ -32,8 +32,9 @@ fs_permissions = [
 # eden-testnet's rules, which a default run would overwrite with cancun's.
 gas_snapshot_emit = false
 
-# What verifying a claim costs, recorded in snapshots/ by
-# ClaimVerificationGas.t.sol. CI fails when the committed numbers are stale:
+# What verifying a claim and depositing to the escrow cost, recorded in
+# snapshots/ by ClaimVerificationGas.t.sol and HandleEscrowGas.t.sol. CI fails
+# when the committed numbers are stale:
 # update them with `FOUNDRY_PROFILE=gas forge test`.
 #
 # Osaka because eden-testnet executes under it, and EIP-7883 reprices the
@@ -48,7 +49,7 @@ gas_snapshot_emit = false
 evm_version = "osaka"
 isolate = false
 gas_snapshot_emit = true
-match_path = "contracts/ceremony/test/ClaimVerificationGas.t.sol"
+match_path = "contracts/{ceremony/test/ClaimVerificationGas,escrow/test/HandleEscrowGas}.t.sol"
 
 # CI runs `forge lint -D notes`, which fails on any finding. `forge build`
 # runs the same linter but only prints.
