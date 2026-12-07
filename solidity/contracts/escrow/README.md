@@ -62,7 +62,13 @@ reveal whom a deposit by node pays.
 
 Proxies upgraded from code without a source hold `Deposited` and `Forwarded`
 in their earlier shape, under another topic0.
-`IHandleEscrowLegacyEvents.sol` declares that shape. It ships as
+`IHandleEscrowLegacyEvents.sol` declares that shape, logged since `6d13d55`
+(libid-contracts 0.21). Every escrow in chain-configurations' network files
+is the `libid.HandleEscrow.4` proxy, deployed fresh for 0.21
+(chain-configurations `8a3f61c`), so none holds an older shape. The escrows
+it replaced were not upgraded, and no network file names them.
+
+`IHandleEscrowLegacyEvents` ships as
 `IHandleEscrowLegacyEvents` in `libid_contracts::bindings::escrow` and as
 `handleEscrowLegacyEventsAbi` in `@libid/contracts/abis`, so a reader decodes
 both shapes from this repository:
@@ -82,6 +88,18 @@ Roll the upgrade out in this order:
 1. Ship every reader (the indexer, the site) decoding both shapes.
 2. Then upgrade the proxy. A reader on one shape drops every deposit logged in
    the other.
+
+Before upgrading a network's proxy, run `HandleEscrowUpgradeFork.t.sol`
+against it once. It upgrades the live proxy on a fork and checks that the
+books read back unchanged and both deposit shapes log as documented. CI skips
+it, and it fails by design once the proxy runs the source code. It skips when
+the forked registry takes no X bindings. From `solidity/`, with the network's
+RPC and the `handle_escrow` of its chain-configurations network file:
+
+```sh
+FORK_RPC_URL=<rpc> FORK_HANDLE_ESCROW=<handle_escrow> \
+forge test --match-path contracts/escrow/test/HandleEscrowUpgradeFork.t.sol
+```
 
 ## Who owns a deposit
 
