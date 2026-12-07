@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Vm} from "forge-std/Vm.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
@@ -19,6 +20,7 @@ import {CeremonyProofVerifier} from "../../ceremony/CeremonyProofVerifier.sol";
 import {IPlatformVerifier} from "../../ceremony/IPlatformVerifier.sol";
 import {IProofVerifier} from "../../ceremony/IProofVerifier.sol";
 import {HandleEscrow, NATIVE_TOKEN} from "../HandleEscrow.sol";
+import {IHandleEscrowLegacyEvents} from "../IHandleEscrowLegacyEvents.sol";
 import {
     EscrowHelpers,
     FeeToken,
@@ -456,6 +458,30 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, "");
         vm.stopPrank();
         assertEq(alice.balance, 3 ether);
+    }
+
+    /// The legacy events log what the escrow logged before `source`: topic0 of the signature
+    /// literals, the three indexed fields as topics, the rest as data.
+    function test_theLegacyEventsKeepTheirShape() public {
+        vm.recordLogs();
+        emit IHandleEscrowLegacyEvents.Deposited(aliceNode, NATIVE, sender, 1, 2, 3);
+        emit IHandleEscrowLegacyEvents.Forwarded(aliceNode, NATIVE, sender, alice, 4, 5);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        _assertLegacyLog(
+            logs[0], keccak256("Deposited(bytes32,address,address,uint256,uint256,uint64)"), abi.encode(1, 2, uint64(3))
+        );
+        _assertLegacyLog(
+            logs[1], keccak256("Forwarded(bytes32,address,address,address,uint256,uint256)"), abi.encode(alice, 4, 5)
+        );
+    }
+
+    function _assertLegacyLog(Vm.Log memory log, bytes32 topic0, bytes memory data) private view {
+        assertEq(log.topics.length, 4);
+        assertEq(log.topics[0], topic0);
+        assertEq(log.topics[1], aliceNode);
+        assertEq(log.topics[2], bytes32(uint256(uint160(NATIVE))));
+        assertEq(log.topics[3], bytes32(uint256(uint160(sender))));
+        assertEq(log.data, data);
     }
 
     /// A source of `MAX_SOURCE_LENGTH` bytes is taken; a longer one is refused before the

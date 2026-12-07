@@ -9,6 +9,7 @@ import {IIdentityRegistry} from "../../identity/IIdentityRegistry.sol";
 import {ILibIDRegistry} from "../../identity/ILibIDRegistry.sol";
 import {TestNodes} from "../../identity/test/TestNodes.sol";
 import {HandleEscrow} from "../HandleEscrow.sol";
+import {IHandleEscrowLegacyEvents} from "../IHandleEscrowLegacyEvents.sol";
 
 /// @notice Upgrades a deployed escrow proxy on a fork to this source. Balances, rounds and
 ///         contributions the deployed code wrote read back unchanged, `deposit` still works
@@ -73,6 +74,10 @@ contract HandleEscrowUpgradeForkTest is Test {
 
     function test_anUpgradeKeepsTheBooksAndAddsTheSourceFunctions() public {
         // claimedNode: round 0 claimed, 2 ether booked in round 1. openNode: 1 ether in round 0.
+        // The deployed code logs the legacy `Deposited`.
+        uint64 refundableAt = uint64(block.timestamp + escrow.REFUND_GRACE());
+        vm.expectEmit(address(escrow));
+        emit IHandleEscrowLegacyEvents.Deposited(claimedNode, native, depositor, 0, 1 ether, refundableAt);
         _depositBefore(claimedNode, 1 ether);
         _hold(claimedNode);
         address[] memory tokens = new address[](1);
@@ -98,7 +103,6 @@ contract HandleEscrowUpgradeForkTest is Test {
         assertEq(booked, 2 ether, "the round moved");
 
         // The next deposits book under round 1: `deposit` logs an empty source, the new one its own.
-        uint64 refundableAt = uint64(block.timestamp + escrow.REFUND_GRACE());
         vm.expectEmit(address(escrow));
         emit HandleEscrow.Deposited(claimedNode, native, depositor, 1, 1 ether, refundableAt, "");
         _depositBefore(claimedNode, 1 ether);

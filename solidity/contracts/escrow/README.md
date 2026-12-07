@@ -31,6 +31,31 @@ in a deposit by node.
 escrow.depositWithSource{value: amount}(platformId, handleNode, escrow.NATIVE(), amount, "https://x.com/i/status/1866000000000000000");
 ```
 
+## Logs before the source
+
+Proxies upgraded from code without a source hold `Deposited` and `Forwarded`
+in their earlier shape, under another topic0.
+`IHandleEscrowLegacyEvents.sol` declares that shape. It ships as
+`IHandleEscrowLegacyEvents` in `libid_contracts::bindings::escrow` and as
+`handleEscrowLegacyEventsAbi` in `@libid/contracts/abis`, so a reader decodes
+both shapes from this repository:
+
+```ts
+import { handleEscrowAbi, handleEscrowLegacyEventsAbi } from '@libid/contracts/abis'
+
+const abi = [...handleEscrowAbi, ...handleEscrowLegacyEventsAbi]
+// decodeEventLog({ abi, data, topics }) decodes either shape.
+```
+
+Filter logs on both topic0s. Selecting an event by name, as viem's
+`eventName` does, picks one shape and misses the other.
+
+Roll the upgrade out in this order:
+
+1. Ship every reader (the indexer, the site) decoding both shapes.
+2. Then upgrade the proxy. A reader on one shape drops every deposit logged in
+   the other.
+
 ## Who owns a deposit
 
 - A deposit belongs to `msg.sender`, the only address that can refund it, to
