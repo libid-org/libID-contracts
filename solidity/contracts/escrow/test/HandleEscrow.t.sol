@@ -191,6 +191,11 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
     bytes32 internal constant GITHUB = CeremonyProfile.PLATFORM_GITHUB;
     bytes32 internal constant GOOGLE = CeremonyProfile.PLATFORM_GOOGLE;
     uint16 internal constant V1 = 1;
+    /// An X post id, numeric: a big-endian integer.
+    bytes32 internal constant POST = bytes32(uint256(1866000000000000000));
+    /// A YouTube video id, text: left-aligned and zero-padded.
+    bytes32 internal constant VIDEO = bytes32("dQw4w9WgXcQ");
+    bytes32 internal constant YOUTUBE = keccak256("youtube");
 
     address internal alice = makeAddr("alice");
     address internal bob = makeAddr("bob");
@@ -295,7 +300,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
     /// claimed like any other.
     function test_aPublicDepositIsClaimedFromTheNode() public {
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), "");
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), 0, 0);
         vm.expectEmit(address(escrow));
         emit IHandleReveal.HandleRevealed(X, aliceNode, "alice");
         vm.prank(sender);
@@ -340,7 +345,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
     function test_aPublicDepositToAHeldNodeIsPaidThrough() public {
         _bind(alice, "1", "alice", 100);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Forwarded(aliceNode, NATIVE, sender, alice, 1 ether, 1 ether, "");
+        emit HandleEscrow.Forwarded(aliceNode, NATIVE, sender, alice, 1 ether, 1 ether, 0, 0);
         vm.expectEmit(address(escrow));
         emit IHandleReveal.HandleRevealed(X, aliceNode, "alice");
         vm.prank(sender);
@@ -396,14 +401,14 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
     /// still waiting for its claim.
     function test_anUnheldHandleEscrowsAndAHeldOnePaysThrough() public {
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, address(token), sender, 0, 10 ether, graceEnd(escrow), "");
+        emit HandleEscrow.Deposited(aliceNode, address(token), sender, 0, 10 ether, graceEnd(escrow), 0, 0);
         vm.prank(sender);
         escrow.deposit(X, aliceNode, address(token), 10 ether);
         assertEq(token.balanceOf(address(escrow)), 10 ether);
 
         _bind(alice, "1", "alice", 100);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Forwarded(aliceNode, NATIVE, sender, alice, 1 ether, 1 ether, "");
+        emit HandleEscrow.Forwarded(aliceNode, NATIVE, sender, alice, 1 ether, 1 ether, 0, 0);
         vm.startPrank(sender);
         escrow.deposit{value: 1 ether}(X, aliceNode, NATIVE, 1 ether);
         escrow.deposit(X, aliceNode, address(token), 5 ether);
@@ -421,7 +426,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         vm.startPrank(sender);
         fee.approve(address(escrow), type(uint256).max);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Forwarded(aliceNode, address(fee), sender, alice, 100 ether, 99 ether, "");
+        emit HandleEscrow.Forwarded(aliceNode, address(fee), sender, alice, 100 ether, 99 ether, 0, 0);
         escrow.deposit(X, aliceNode, address(fee), 100 ether);
         vm.stopPrank();
     }
@@ -429,35 +434,47 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
     // ─── Depositing with a source ───────────────────────────────────
 
     /// Both source functions log their source in the deposit's event, escrowed or paid through,
-    /// and an empty one as given.
+    /// and no source as zero.
     function test_aSourceIsLoggedInTheDepositsEvent() public {
-        string memory source = "https://x.com/i/status/1866000000000000000";
         vm.startPrank(sender);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), source);
-        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, source);
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), X, POST);
+        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, X, POST);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, address(token), sender, 0, 2 ether, graceEnd(escrow), source);
+        emit HandleEscrow.Deposited(aliceNode, address(token), sender, 0, 2 ether, graceEnd(escrow), YOUTUBE, VIDEO);
         vm.expectEmit(address(escrow));
         emit IHandleReveal.HandleRevealed(X, aliceNode, "alice");
-        escrow.depositToHandleWithSource(X, "Alice", address(token), 2 ether, source);
+        escrow.depositToHandleWithSource(X, "Alice", address(token), 2 ether, YOUTUBE, VIDEO);
         vm.stopPrank();
 
         _bind(alice, "1", "alice", 100);
         vm.startPrank(sender);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Forwarded(aliceNode, NATIVE, sender, alice, 1 ether, 1 ether, source);
-        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, source);
+        emit HandleEscrow.Forwarded(aliceNode, NATIVE, sender, alice, 1 ether, 1 ether, GITHUB, POST);
+        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, GITHUB, POST);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Forwarded(aliceNode, NATIVE, sender, alice, 1 ether, 1 ether, source);
+        emit HandleEscrow.Forwarded(aliceNode, NATIVE, sender, alice, 1 ether, 1 ether, YOUTUBE, VIDEO);
         vm.expectEmit(address(escrow));
         emit IHandleReveal.HandleRevealed(X, aliceNode, "alice");
-        escrow.depositToHandleWithSource{value: 1 ether}(X, "Alice", NATIVE, 1 ether, source);
+        escrow.depositToHandleWithSource{value: 1 ether}(X, "Alice", NATIVE, 1 ether, YOUTUBE, VIDEO);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Forwarded(aliceNode, NATIVE, sender, alice, 1 ether, 1 ether, "");
-        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, "");
+        emit HandleEscrow.Forwarded(aliceNode, NATIVE, sender, alice, 1 ether, 1 ether, 0, 0);
+        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, 0, 0);
         vm.stopPrank();
         assertEq(alice.balance, 3 ether);
+    }
+
+    /// A source id without a source platform is refused by both functions before the registry
+    /// is asked anything.
+    function test_aSourceIdWithoutAPlatformIsRefused() public {
+        bytes32 nowhere = keccak256("nowhere");
+        bytes memory refused = abi.encodeWithSelector(HandleEscrow.SourceIdWithoutPlatform.selector, POST);
+        vm.startPrank(sender);
+        vm.expectRevert(refused);
+        escrow.depositWithSource{value: 1 ether}(nowhere, aliceNode, NATIVE, 1 ether, 0, POST);
+        vm.expectRevert(refused);
+        escrow.depositToHandleWithSource{value: 1 ether}(nowhere, "Alice", NATIVE, 1 ether, 0, POST);
+        vm.stopPrank();
     }
 
     /// The legacy events log what the escrow logged before `source`: topic0 of the signature
@@ -484,24 +501,6 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         assertEq(log.data, data);
     }
 
-    /// A source of `MAX_SOURCE_LENGTH` bytes is taken; a longer one is refused before the
-    /// registry is asked anything.
-    function test_aSourceLongerThanTheMaximumIsRefused() public {
-        assertEq(escrow.MAX_SOURCE_LENGTH(), 256);
-        string memory longest = string(_filled(256));
-        string memory tooLong = string(_filled(257));
-        bytes32 nowhere = keccak256("nowhere");
-        vm.startPrank(sender);
-        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, longest);
-        escrow.depositToHandleWithSource{value: 1 ether}(X, "Alice", NATIVE, 1 ether, longest);
-        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.SourceTooLong.selector, 257));
-        escrow.depositWithSource{value: 1 ether}(nowhere, aliceNode, NATIVE, 1 ether, tooLong);
-        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.SourceTooLong.selector, 257));
-        escrow.depositToHandleWithSource{value: 1 ether}(nowhere, "Alice", NATIVE, 1 ether, tooLong);
-        vm.stopPrank();
-        assertEq(escrow.escrowed(aliceNode, NATIVE), 2 ether);
-    }
-
     /// A holder paid through by either source function cannot claim from inside the payment.
     function test_aSourceDepositRefusesReentryFromTheHolder() public {
         ClaimingHolder holder = new ClaimingHolder(escrow, aliceNode);
@@ -510,10 +509,10 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         bytes memory guarded = abi.encodeWithSelector(ReentrancyGuard.ReentrancyGuardReentrantCall.selector);
 
         vm.prank(sender);
-        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, "");
+        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, X, POST);
         assertEq(holder.reentryError(), guarded);
         vm.prank(sender);
-        escrow.depositToHandleWithSource{value: 1 ether}(X, "alice", NATIVE, 1 ether, "");
+        escrow.depositToHandleWithSource{value: 1 ether}(X, "alice", NATIVE, 1 ether, X, POST);
         assertEq(holder.reentryError(), guarded);
         assertEq(escrow.escrowed(aliceNode, NATIVE), 1 ether);
     }
@@ -712,7 +711,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
 
         vm.warp(vm.getBlockTimestamp() + 20 days);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 2 ether, graceEnd(escrow), "");
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 2 ether, graceEnd(escrow), 0, 0);
         _depositNative("alice", 2 ether);
         uint64 second = graceEnd(escrow);
         assertEq(contributed(escrow, aliceNode, NATIVE, sender), 3 ether);
@@ -920,7 +919,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
 
         _bind(alice, "1", "alice2", 200);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 1, 2 ether, graceEnd(escrow), "");
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 1, 2 ether, graceEnd(escrow), 0, 0);
         _depositNative("alice", 2 ether);
         afterGrace(escrow);
         vm.expectEmit(address(escrow));
@@ -1019,13 +1018,6 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         vm.prank(sender);
         (bool ok,) = address(escrow).call{value: 1 ether}(data);
         assertTrue(ok, "the deposit failed");
-    }
-
-    function _filled(uint256 length) internal pure returns (bytes memory filled) {
-        filled = new bytes(length);
-        for (uint256 i; i < length; ++i) {
-            filled[i] = "a";
-        }
     }
 
     function _deploy(address registry_) internal returns (HandleEscrow) {

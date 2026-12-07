@@ -13,7 +13,7 @@ import {IHandleEscrowLegacyEvents} from "../IHandleEscrowLegacyEvents.sol";
 
 /// @notice Upgrades a deployed escrow proxy on a fork to this source. Balances, rounds and
 ///         contributions the deployed code wrote read back unchanged, `deposit` still works
-///         and logs an empty source, and the source functions log theirs.
+///         and logs no source, and the source functions log theirs.
 /// @dev Runs only with `FORK_RPC_URL` and `FORK_HANDLE_ESCROW` set, e.g. a network's RPC and
 ///      its `handle_escrow`. Holders are mocked on the registry's `handleBinding`.
 contract HandleEscrowUpgradeForkTest is Test {
@@ -23,7 +23,8 @@ contract HandleEscrowUpgradeForkTest is Test {
     address native;
 
     bytes32 constant X = CeremonyProfile.PLATFORM_X;
-    string constant SOURCE = "https://x.com/i/status/1866000000000000000";
+    /// An X post id, as a big-endian integer.
+    bytes32 constant POST = bytes32(uint256(1866000000000000000));
 
     address depositor = makeAddr("fork depositor");
     address holder = makeAddr("fork holder");
@@ -90,7 +91,7 @@ contract HandleEscrowUpgradeForkTest is Test {
         bytes memory before = _state();
         vm.prank(depositor);
         (bool served,) = address(escrow).call{value: 1 ether}(
-            abi.encodeCall(HandleEscrow.depositWithSource, (X, openNode, native, 1 ether, SOURCE))
+            abi.encodeCall(HandleEscrow.depositWithSource, (X, openNode, native, 1 ether, X, POST))
         );
         assertFalse(served, "the deployed code already takes a source");
 
@@ -102,21 +103,21 @@ contract HandleEscrowUpgradeForkTest is Test {
         (uint256 booked,) = escrow.contribution(claimedNode, native, depositor);
         assertEq(booked, 2 ether, "the round moved");
 
-        // The next deposits book under round 1: `deposit` logs an empty source, the new one its own.
+        // The next deposits book under round 1: `deposit` logs no source, the new ones their own.
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(claimedNode, native, depositor, 1, 1 ether, refundableAt, "");
+        emit HandleEscrow.Deposited(claimedNode, native, depositor, 1, 1 ether, refundableAt, 0, 0);
         _depositBefore(claimedNode, 1 ether);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(claimedNode, native, depositor, 1, 1 ether, refundableAt, SOURCE);
+        emit HandleEscrow.Deposited(claimedNode, native, depositor, 1, 1 ether, refundableAt, X, POST);
         vm.prank(depositor);
-        escrow.depositWithSource{value: 1 ether}(X, claimedNode, native, 1 ether, SOURCE);
+        escrow.depositWithSource{value: 1 ether}(X, claimedNode, native, 1 ether, X, POST);
         assertEq(escrow.escrowed(claimedNode, native), 4 ether);
 
         _hold(openNode);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Forwarded(openNode, native, depositor, holder, 1 ether, 1 ether, SOURCE);
+        emit HandleEscrow.Forwarded(openNode, native, depositor, holder, 1 ether, 1 ether, X, POST);
         vm.prank(depositor);
-        escrow.depositToHandleWithSource{value: 1 ether}(X, "ForkEscrow2", native, 1 ether, SOURCE);
+        escrow.depositToHandleWithSource{value: 1 ether}(X, "ForkEscrow2", native, 1 ether, X, POST);
         assertEq(holder.balance, 2 ether);
     }
 }
