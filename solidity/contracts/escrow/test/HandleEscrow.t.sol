@@ -542,8 +542,8 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
 
     // ─── The source fee ─────────────────────────────────────────────
 
-    /// A held deposit with a source pays the fee to its recipient, in either token, and logs it.
-    function test_aHeldSourceDepositPaysTheFee() public {
+    /// An escrowed deposit with a source pays the fee to its recipient, in either token, and logs it.
+    function test_anEscrowedSourceDepositPaysTheFee() public {
         _setSourceFee();
         vm.startPrank(sender);
         vm.expectEmit(address(escrow));
