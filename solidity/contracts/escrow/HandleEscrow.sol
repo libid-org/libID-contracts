@@ -182,6 +182,8 @@ contract HandleEscrow is
     error SourceIdWithoutPlatform(bytes32 sourceId);
     /// A deposit names a source platform but no source id.
     error SourceWithoutId(bytes32 sourcePlatform);
+    /// A source fee is set for platform 0, which names no source.
+    error FeeWithoutPlatform();
 
     // ─── Setup ──────────────────────────────────────────────────────
 
@@ -218,8 +220,9 @@ contract HandleEscrow is
 
     /// @notice Charge `fee` on each deposit with a source on `platform` from now on.
     ///         Reverts `BadRecipient(address(0))` for a non-zero fee while no recipient
-    ///         is set. Platform 0 names no source and is never charged.
+    ///         is set, and `FeeWithoutPlatform` for platform 0, which names no source.
     function setSourceFee(bytes32 platform, uint256 fee) external onlyOwner {
+        if (platform == 0) revert FeeWithoutPlatform();
         HandleEscrowStorage storage $ = _s();
         if (fee != 0 && $.sourceFeeRecipient == address(0)) revert BadRecipient(address(0));
         $.sourceFees[platform] = fee;
