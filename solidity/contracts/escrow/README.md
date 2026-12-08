@@ -46,7 +46,8 @@ The owner sets the one recipient with `setSourceFeeRecipient(recipient)`,
 which logs `SourceFeeRecipientSet`, and each platform's fee with
 `setSourceFee(platform, fee)`, which logs `SourceFeeSet`. Fees start at 0,
 and a non-zero fee reverts `BadRecipient(address(0))` until a recipient is
-set. The recipient must accept the native token: while it refuses, every
+set. Platform 0 names no source, so `setSourceFee(0, fee)` reverts
+`FeeWithoutPlatform`. The recipient must accept the native token: while it refuses, every
 escrowed deposit that pays a fee reverts `NativeTransferFailed`. Keep a
 platform's fee at 0 on a chain until the tip notifier posts for that platform
 there.

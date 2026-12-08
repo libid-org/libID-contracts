@@ -625,7 +625,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
     }
 
     /// Only the owner sets a platform's fee and the recipient, which must be payable before
-    /// a fee is set.
+    /// a fee is set; platform 0 takes no fee.
     function test_onlyTheOwnerSetsTheSourceFee() public {
         bytes memory unauthorized = abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, bob);
         vm.startPrank(bob);
@@ -641,9 +641,12 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         escrow.setSourceFeeRecipient(address(0));
         vm.expectRevert(abi.encodeWithSelector(HandleEscrow.BadRecipient.selector, address(escrow)));
         escrow.setSourceFeeRecipient(address(escrow));
+        escrow.setSourceFeeRecipient(treasury);
+        vm.expectRevert(HandleEscrow.FeeWithoutPlatform.selector);
+        escrow.setSourceFee(0, FEE);
         vm.stopPrank();
         assertEq(escrow.sourceFee(X), 0);
-        assertEq(escrow.sourceFeeRecipient(), address(0));
+        assertEq(escrow.sourceFee(0), 0);
         _setSourceFee();
         assertEq(escrow.sourceFee(X), FEE);
         assertEq(escrow.sourceFee(YOUTUBE), 0);
