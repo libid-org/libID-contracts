@@ -266,8 +266,9 @@ contract HandleEscrow is
     ///         `SourceIdWithoutPlatform` or `SourceWithoutId` otherwise; nothing else is checked.
     ///         The post's author and mentions are public, so a source can reveal whom a
     ///         deposit by node pays.
-    ///         With a source, `msg.value` carries `sourceFee` on top, or reverts `WrongSourceFee`;
-    ///         a deposit paid through to a holder returns the fee to `msg.sender`.
+    ///         With a source, `msg.value` carries `sourceFee` on top. A wrong value reverts
+    ///         `WrongSourceFee` when a fee is set, `ValueMismatch` while it is 0. A deposit paid
+    ///         through to a holder returns the fee to `msg.sender`.
     function depositWithSource(
         bytes32 platformId,
         bytes32 handleNode,
