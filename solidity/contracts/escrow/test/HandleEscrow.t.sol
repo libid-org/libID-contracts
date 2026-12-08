@@ -587,21 +587,38 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         assertEq(treasury.balance, 0);
     }
 
-    /// A source deposit's value must be its native amount plus the fee exactly; with no fee, a
-    /// wrong value is a `ValueMismatch`.
-    function test_aWrongSourceFeeIsRefused() public {
+    /// A value that does not cover a set fee, or a token deposit's value other than the fee, is a
+    /// `WrongSourceFee(fee, value)`; past the fee, a value other than the native amount is a
+    /// `ValueMismatch(amount, value - fee)`, as it is with no fee.
+    function test_aWrongSourceValueNamesThePartToFix() public {
         vm.prank(sender);
         vm.expectRevert(abi.encodeWithSelector(HandleEscrow.ValueMismatch.selector, 1 ether, 2 ether));
         escrow.depositWithSource{value: 2 ether}(X, aliceNode, NATIVE, 1 ether, X, POST);
         _setSourceFee();
         vm.startPrank(sender);
-        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.WrongSourceFee.selector, 1 ether + FEE, 1 ether));
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.WrongSourceFee.selector, FEE, FEE - 1));
+        escrow.depositWithSource{value: FEE - 1}(X, aliceNode, NATIVE, 1 ether, X, POST);
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.ValueMismatch.selector, 1 ether, 1 ether - FEE));
         escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, X, POST);
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.ValueMismatch.selector, 1 ether, 2 ether));
+        escrow.depositWithSource{value: 2 ether + FEE}(X, aliceNode, NATIVE, 1 ether, X, POST);
         vm.expectRevert(abi.encodeWithSelector(HandleEscrow.WrongSourceFee.selector, FEE, 2 * FEE));
         escrow.depositToHandleWithSource{value: 2 * FEE}(X, "Alice", address(token), 1 ether, X, POST);
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.WrongSourceFee.selector, FEE, FEE - 1));
+        escrow.depositToHandleWithSource{value: FEE - 1}(X, "Alice", address(token), 1 ether, X, POST);
         vm.expectRevert(abi.encodeWithSelector(HandleEscrow.ValueMismatch.selector, 1 ether, 1 ether + FEE));
         escrow.deposit{value: 1 ether + FEE}(X, aliceNode, NATIVE, 1 ether);
         vm.stopPrank();
+    }
+
+    /// A fee no value can cover is refused as a fee, not with an arithmetic panic.
+    function test_aHugeSourceFeeIsAWrongFee() public {
+        _setSourceFee();
+        vm.prank(owner);
+        escrow.setSourceFee(X, type(uint256).max);
+        vm.prank(sender);
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.WrongSourceFee.selector, type(uint256).max, 1 ether));
+        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, X, POST);
     }
 
     /// Only the owner sets a platform's fee and the recipient, which must be payable before

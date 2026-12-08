@@ -148,10 +148,10 @@ contract HandleEscrow is
     error ZeroAmount();
     /// The caller holds the node it is paying.
     error PayingYourself(address holder);
-    /// Native value must equal the amount, and a token deposit carries none.
+    /// Native value past any source fee must equal the amount, and a token deposit carries none.
     error ValueMismatch(uint256 expected, uint256 provided);
-    /// A deposit with a source sends the native amount plus `sourceFee` as its value.
-    error WrongSourceFee(uint256 expected, uint256 provided);
+    /// `msg.value` is below the source fee `fee`, or, for a token, is not exactly `fee`.
+    error WrongSourceFee(uint256 fee, uint256 value);
     /// Nothing is held for this handle node in any of the tokens asked for.
     error NothingHeld(bytes32 handleNode);
     /// The caller does not hold this handle node.
@@ -279,9 +279,11 @@ contract HandleEscrow is
     ///         `SourceIdWithoutPlatform` or `SourceWithoutId` otherwise; nothing else is checked.
     ///         The post's author and mentions are public, so a source can reveal whom a
     ///         deposit by node pays.
-    ///         With a source, `msg.value` carries `sourceFee(sourcePlatform)` on top. A wrong value reverts
-    ///         `WrongSourceFee` when a fee is set, `ValueMismatch` while it is 0. A deposit paid
-    ///         through to a holder returns the fee to `msg.sender`.
+    ///         With a source, `msg.value` carries `sourceFee(sourcePlatform)` on top. Reverts
+    ///         `WrongSourceFee(fee, msg.value)` when a set fee is not covered, or, for a token,
+    ///         is not the whole value; then `ValueMismatch` when the value past the fee is not
+    ///         the native amount. A deposit paid through to a holder returns the
+    ///         fee to `msg.sender`.
     function depositWithSource(
         bytes32 platformId,
         bytes32 handleNode,
@@ -326,11 +328,11 @@ contract HandleEscrow is
         if (token != NATIVE && token.code.length == 0) revert BadToken(token);
         HandleEscrowStorage storage $ = _s();
         uint256 fee = sourcePlatform == 0 ? 0 : $.sourceFees[sourcePlatform];
-        uint256 value = (token == NATIVE ? amount : 0) + fee;
-        if (msg.value != value) {
-            if (fee != 0) revert WrongSourceFee(value, msg.value);
-            revert ValueMismatch(value, msg.value);
+        if (fee != 0 && (msg.value < fee || (token != NATIVE && msg.value != fee))) {
+            revert WrongSourceFee(fee, msg.value);
         }
+        uint256 expected = token == NATIVE ? amount : 0;
+        if (msg.value - fee != expected) revert ValueMismatch(expected, msg.value - fee);
 
         (address holder,) = $.registry.handleBinding(handleNode);
         if (holder != address(0)) {
