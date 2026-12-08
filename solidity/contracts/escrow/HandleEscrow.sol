@@ -227,7 +227,8 @@ contract HandleEscrow is
     }
 
     /// @notice Pay source fees to `recipient` from now on. Reverts `BadRecipient` for the
-    ///         zero address or this contract.
+    ///         zero address or this contract. The fee is sent on each escrowed deposit, so a
+    ///         recipient that refuses native value makes those deposits revert.
     function setSourceFeeRecipient(address recipient) external onlyOwner {
         if (recipient == address(0) || recipient == address(this)) revert BadRecipient(recipient);
         _s().sourceFeeRecipient = recipient;
@@ -283,7 +284,7 @@ contract HandleEscrow is
     ///         `WrongSourceFee(fee, msg.value)` when a set fee is not covered, or, for a token,
     ///         is not the whole value; then `ValueMismatch` when the value past the fee is not
     ///         the native amount. A deposit paid through to a holder returns the
-    ///         fee to `msg.sender`.
+    ///         fee to `msg.sender`, so a calling contract must accept native value.
     function depositWithSource(
         bytes32 platformId,
         bytes32 handleNode,

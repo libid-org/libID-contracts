@@ -575,14 +575,17 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         assertEq(escrow.escrowed(aliceNode, NATIVE), 4 ether);
     }
 
-    /// A source deposit paid through to a holder sends the fee and gets it back.
+    /// A source deposit paid through to a holder sends the fee and gets it back, in either token.
     function test_aForwardedSourceDepositReturnsTheFee() public {
         _setSourceFee();
         _bind(alice, "1", "alice", 100);
         uint256 before = sender.balance;
-        vm.prank(sender);
+        vm.startPrank(sender);
         escrow.depositWithSource{value: 1 ether + FEE}(X, aliceNode, NATIVE, 1 ether, X, POST);
+        escrow.depositToHandleWithSource{value: FEE}(X, "Alice", address(token), 2 ether, X, POST);
+        vm.stopPrank();
         assertEq(alice.balance, 1 ether);
+        assertEq(token.balanceOf(alice), 2 ether);
         assertEq(sender.balance, before - 1 ether);
         assertEq(treasury.balance, 0);
     }
