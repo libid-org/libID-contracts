@@ -46,6 +46,8 @@ contract HandleEscrowV2 is HandleEscrow {
         mapping(bytes32 => mapping(address => uint256)) round;
         mapping(bytes32 => mapping(address => mapping(uint256 => mapping(address => HandleEscrow.Contribution))))
             contributions;
+        uint256 sourceFee;
+        address sourceFeeRecipient;
         uint256 appended;
     }
 
@@ -201,6 +203,8 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
     address internal bob = makeAddr("bob");
     address internal sender = makeAddr("sender");
     address internal owner = makeAddr("owner");
+    address internal treasury = makeAddr("treasury");
+    uint256 internal constant FEE = 0.001 ether;
 
     bytes32 internal aliceNode = TestNodes.handleNode(X, "alice");
     uint256 private nonce;
@@ -300,7 +304,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
     /// claimed like any other.
     function test_aPublicDepositIsClaimedFromTheNode() public {
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), 0, 0);
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), 0, 0, 0);
         vm.expectEmit(address(escrow));
         emit IHandleReveal.HandleRevealed(X, aliceNode, "alice");
         vm.prank(sender);
@@ -401,7 +405,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
     /// still waiting for its claim.
     function test_anUnheldHandleEscrowsAndAHeldOnePaysThrough() public {
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, address(token), sender, 0, 10 ether, graceEnd(escrow), 0, 0);
+        emit HandleEscrow.Deposited(aliceNode, address(token), sender, 0, 10 ether, graceEnd(escrow), 0, 0, 0);
         vm.prank(sender);
         escrow.deposit(X, aliceNode, address(token), 10 ether);
         assertEq(token.balanceOf(address(escrow)), 10 ether);
@@ -438,10 +442,10 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
     function test_aSourceIsLoggedInTheDepositsEvent() public {
         vm.startPrank(sender);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), X, POST);
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), X, POST, 0);
         escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, X, POST);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, address(token), sender, 0, 2 ether, graceEnd(escrow), YOUTUBE, VIDEO);
+        emit HandleEscrow.Deposited(aliceNode, address(token), sender, 0, 2 ether, graceEnd(escrow), YOUTUBE, VIDEO, 0);
         vm.expectEmit(address(escrow));
         emit IHandleReveal.HandleRevealed(X, aliceNode, "alice");
         escrow.depositToHandleWithSource(X, "Alice", address(token), 2 ether, YOUTUBE, VIDEO);
@@ -528,6 +532,80 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         escrow.depositToHandleWithSource{value: 1 ether}(X, "alice", NATIVE, 1 ether, X, POST);
         assertEq(holder.reentryError(), guarded);
         assertEq(escrow.escrowed(aliceNode, NATIVE), 1 ether);
+    }
+
+    // ─── The source fee ─────────────────────────────────────────────
+
+    /// A held deposit with a source pays the fee to its recipient, in either token, and logs it.
+    function test_aHeldSourceDepositPaysTheFee() public {
+        _setSourceFee();
+        vm.startPrank(sender);
+        vm.expectEmit(address(escrow));
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), X, POST, FEE);
+        escrow.depositWithSource{value: 1 ether + FEE}(X, aliceNode, NATIVE, 1 ether, X, POST);
+        vm.expectEmit(address(escrow));
+        emit HandleEscrow.Deposited(aliceNode, address(token), sender, 0, 2 ether, graceEnd(escrow), X, POST, FEE);
+        escrow.depositToHandleWithSource{value: FEE}(X, "Alice", address(token), 2 ether, X, POST);
+        vm.stopPrank();
+        assertEq(treasury.balance, 2 * FEE);
+        assertEq(address(escrow).balance, escrow.escrowed(aliceNode, NATIVE));
+    }
+
+    /// Deposits without a source pay no fee, whichever function made them.
+    function test_aDepositWithoutASourcePaysNoFee() public {
+        _setSourceFee();
+        vm.startPrank(sender);
+        escrow.deposit{value: 1 ether}(X, aliceNode, NATIVE, 1 ether);
+        escrow.depositToHandle{value: 1 ether}(X, "Alice", NATIVE, 1 ether);
+        vm.expectEmit(address(escrow));
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), 0, 0, 0);
+        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, 0, 0);
+        vm.stopPrank();
+        assertEq(treasury.balance, 0);
+        assertEq(escrow.escrowed(aliceNode, NATIVE), 3 ether);
+    }
+
+    /// A source deposit paid through to a holder sends the fee and gets it back.
+    function test_aForwardedSourceDepositReturnsTheFee() public {
+        _setSourceFee();
+        _bind(alice, "1", "alice", 100);
+        uint256 before = sender.balance;
+        vm.prank(sender);
+        escrow.depositWithSource{value: 1 ether + FEE}(X, aliceNode, NATIVE, 1 ether, X, POST);
+        assertEq(alice.balance, 1 ether);
+        assertEq(sender.balance, before - 1 ether);
+        assertEq(treasury.balance, 0);
+    }
+
+    /// A source deposit's value must be its native amount plus the fee exactly.
+    function test_aWrongSourceFeeIsRefused() public {
+        _setSourceFee();
+        vm.startPrank(sender);
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.WrongSourceFee.selector, 1 ether + FEE, 1 ether));
+        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, X, POST);
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.WrongSourceFee.selector, FEE, 2 * FEE));
+        escrow.depositToHandleWithSource{value: 2 * FEE}(X, "Alice", address(token), 1 ether, X, POST);
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.ValueMismatch.selector, 1 ether, 1 ether + FEE));
+        escrow.deposit{value: 1 ether + FEE}(X, aliceNode, NATIVE, 1 ether);
+        vm.stopPrank();
+    }
+
+    /// Only the owner sets the fee, to a recipient that can be paid.
+    function test_onlyTheOwnerSetsTheSourceFee() public {
+        vm.prank(bob);
+        vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, bob));
+        escrow.setSourceFee(FEE, bob);
+        vm.startPrank(owner);
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.BadRecipient.selector, address(0)));
+        escrow.setSourceFee(FEE, address(0));
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.BadRecipient.selector, address(escrow)));
+        escrow.setSourceFee(FEE, address(escrow));
+        vm.stopPrank();
+        assertEq(escrow.sourceFee(), 0);
+        assertEq(escrow.sourceFeeRecipient(), address(0));
+        _setSourceFee();
+        assertEq(escrow.sourceFee(), FEE);
+        assertEq(escrow.sourceFeeRecipient(), treasury);
     }
 
     function test_badAmountsAreRefused() public {
@@ -724,7 +802,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
 
         vm.warp(vm.getBlockTimestamp() + 20 days);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 2 ether, graceEnd(escrow), 0, 0);
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 2 ether, graceEnd(escrow), 0, 0, 0);
         _depositNative("alice", 2 ether);
         uint64 second = graceEnd(escrow);
         assertEq(contributed(escrow, aliceNode, NATIVE, sender), 3 ether);
@@ -932,7 +1010,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
 
         _bind(alice, "1", "alice2", 200);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 1, 2 ether, graceEnd(escrow), 0, 0);
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 1, 2 ether, graceEnd(escrow), 0, 0, 0);
         _depositNative("alice", 2 ether);
         afterGrace(escrow);
         vm.expectEmit(address(escrow));
@@ -982,7 +1060,8 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, bob));
         escrow.upgradeToAndCall(address(next), "");
         vm.prank(owner);
-        escrow.upgradeToAndCall(address(next), "");
+        escrow.upgradeToAndCall(address(next), abi.encodeCall(HandleEscrow.setSourceFee, (0, treasury)));
+        assertEq(escrow.sourceFeeRecipient(), treasury, "the upgrade call sets the recipient");
     }
 
     /// An upgrade that appends a field keeps every balance, round and contribution where it was.
@@ -1017,6 +1096,13 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
 
     function _secrets() internal pure override returns (string[3] memory) {
         return ["Alice", "alice", "ALICE"];
+    }
+
+    function _setSourceFee() internal {
+        vm.expectEmit(address(escrow));
+        emit HandleEscrow.SourceFeeSet(FEE, treasury);
+        vm.prank(owner);
+        escrow.setSourceFee(FEE, treasury);
     }
 
     /// Pay alice on X 1 ether, by text when `byText`, else by node.

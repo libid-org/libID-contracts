@@ -111,13 +111,15 @@ contract HandleEscrowUpgradeForkTest is Test {
         assertEq(_state(), before, "the upgrade changed what the escrow reads");
         (uint256 booked,) = escrow.contribution(claimedNode, native, depositor);
         assertEq(booked, 2 ether, "the round moved");
+        assertEq(escrow.sourceFee(), 0, "an upgrade charges no source fee");
+        assertEq(escrow.sourceFeeRecipient(), address(0));
 
         // The next deposits book under round 1: `deposit` logs no source, the new ones their own.
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(claimedNode, native, depositor, 1, 1 ether, refundableAt, 0, 0);
+        emit HandleEscrow.Deposited(claimedNode, native, depositor, 1, 1 ether, refundableAt, 0, 0, 0);
         _depositBefore(claimedNode, 1 ether);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.Deposited(claimedNode, native, depositor, 1, 1 ether, refundableAt, X, POST);
+        emit HandleEscrow.Deposited(claimedNode, native, depositor, 1, 1 ether, refundableAt, X, POST, 0);
         vm.prank(depositor);
         escrow.depositWithSource{value: 1 ether}(X, claimedNode, native, 1 ether, X, POST);
         assertEq(escrow.escrowed(claimedNode, native), 4 ether);

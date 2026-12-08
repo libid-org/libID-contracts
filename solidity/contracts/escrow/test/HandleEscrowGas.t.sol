@@ -31,6 +31,8 @@ abstract contract HandleEscrowGasBase is Test {
     bytes32 heldNode = TestNodes.handleNode(X, "held");
 
     HandleEscrow escrow;
+    /// The escrow's `sourceFee`, kept here so measuring reads none of the escrow's state.
+    uint256 fee;
 
     function setUp() public virtual {
         IdentityRegistry registry = IdentityRegistry(
@@ -84,7 +86,7 @@ abstract contract HandleEscrowGasBase is Test {
 
     function _depositWithSource(bytes32 node, string memory name) internal {
         vm.prank(sender);
-        escrow.depositWithSource{value: 1}(X, node, NATIVE_TOKEN, 1, X, POST);
+        escrow.depositWithSource{value: 1 + fee}(X, node, NATIVE_TOKEN, 1, X, POST);
         vm.snapshotValue(GROUP, name, vm.lastFrameGas().gasTotalUsed);
     }
 }
@@ -126,5 +128,26 @@ contract HandleEscrowSteadyGasTest is HandleEscrowGasBase {
 
     function test_depositForwarded() public {
         _deposit(heldNode, "deposit(forwarded, funded holder)");
+    }
+}
+
+/// @notice A first deposit with a source fee of 1 wei, paid to a recipient with a balance, or
+///         returned to the sender when the deposit is paid through.
+contract HandleEscrowSourceFeeGasTest is HandleEscrowGasBase {
+    function setUp() public override {
+        super.setUp();
+        address treasury = makeAddr("treasury");
+        vm.deal(treasury, 1);
+        fee = 1;
+        vm.prank(owner);
+        escrow.setSourceFee(fee, treasury);
+    }
+
+    function test_depositWithSource() public {
+        _depositWithSource(openNode, "depositWithSource(escrowed, fee)");
+    }
+
+    function test_depositWithSourceForwarded() public {
+        _depositWithSource(heldNode, "depositWithSource(forwarded, fee)");
     }
 }

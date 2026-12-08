@@ -1153,7 +1153,8 @@ async fn escrows_value_against_an_unclaimed_handle() {
             deposited.amount,
             deposited.refundableAt,
             deposited.sourcePlatform,
-            deposited.sourceId
+            deposited.sourceId,
+            deposited.fee
         ),
         (
             node,
@@ -1163,7 +1164,8 @@ async fn escrows_value_against_an_unclaimed_handle() {
             amount,
             refundable_at,
             source_platform,
-            source_id
+            source_id,
+            U256::ZERO
         )
     );
     let contribution = escrow

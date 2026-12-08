@@ -171,7 +171,7 @@ contract ReferralSplitterTest is Test {
         bytes32 dave = _node("dave");
         bytes memory payload = _stage(WALLET, "alice");
         vm.expectEmit(true, true, true, false, address(escrow));
-        emit HandleEscrow.Deposited(dave, NATIVE_TOKEN, address(splitter), 0, SHARE, 0, 0, 0);
+        emit HandleEscrow.Deposited(dave, NATIVE_TOKEN, address(splitter), 0, SHARE, 0, 0, 0, 0);
         vm.prank(WALLET);
         registry.bindWithFeeCall{value: QUOTE + FEE}(X, 1, payload, "", false, FEE, address(splitter), _referral(dave));
 
