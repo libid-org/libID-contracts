@@ -156,10 +156,15 @@ contract ClaimingHolder {
     }
 
     receive() external payable {
-        try ESCROW.claim(NODE, one(NATIVE), address(this)) {}
-        catch (bytes memory reason) {
+        try ESCROW.claim(NODE, one(NATIVE), address(this)) {
+            delete reentryError;
+        } catch (bytes memory reason) {
             reentryError = reason;
         }
+    }
+
+    function clearReentryError() external {
+        delete reentryError;
     }
 }
 
@@ -528,6 +533,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         vm.prank(sender);
         escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, X, POST);
         assertEq(holder.reentryError(), guarded);
+        holder.clearReentryError();
         vm.prank(sender);
         escrow.depositToHandleWithSource{value: 1 ether}(X, "alice", NATIVE, 1 ether, X, POST);
         assertEq(holder.reentryError(), guarded);
