@@ -28,9 +28,21 @@ nothing.
 `ILibIDEscrow` has no source functions, so deposits through `LibID` and the
 referral splitter log no source.
 
+A deposit with a source pays `sourceFee()` in the native token on top of its
+amount, so its value is `amount + sourceFee()` for the native token and
+`sourceFee()` for an ERC-20. Any other value reverts
+`WrongSourceFee(expected, provided)`, both whole `msg.value`s. An escrowed
+deposit pays the fee to `sourceFeeRecipient()` and logs it as `Deposited`'s
+`fee`. A deposit paid through to a holder returns the fee to `msg.sender` in
+the same call, so the sender always sends the same value; a sender that
+refuses native value cannot make a fee-bearing deposit to a held handle.
+Deposits without a source, `(0, 0)` included, pay nothing. The owner sets
+both with `setSourceFee(fee, recipient)`, which logs `SourceFeeSet`; the fee
+starts at 0.
+
 ```solidity
 bytes32 post = bytes32(uint256(1866000000000000000));
-escrow.depositWithSource{value: amount}(platformId, handleNode, escrow.NATIVE(), amount, PLATFORM_X, post);
+escrow.depositWithSource{value: amount + escrow.sourceFee()}(platformId, handleNode, escrow.NATIVE(), amount, PLATFORM_X, post);
 ```
 
 `sourceId` holds one of two encodings:
