@@ -1108,14 +1108,32 @@ async fn escrows_value_against_an_unclaimed_handle() {
     );
     assert_eq!(node.0, PLATFORM_GITHUB.handle_node("Alice-1").unwrap());
 
-    // Escrowed for nobody, logging its source; an unheld node refuses a claim
-    // with the bound error.
+    // Escrowed for nobody, logging its source and paying its platform's fee;
+    // an unheld node refuses a claim with the bound error.
     let amount = U256::from(1_000_000_000_000_000_000u64);
     // An X post id is the big-endian integer in the 32 bytes.
     let source_platform = keccak256(b"x");
     let source_id = U256::from(1_866_000_000_000_000_000u64)
         .to_be_bytes::<32>()
         .into();
+    let fee = U256::from(1_000_000_000_000_000u64);
+    let fee_recipient = Address::repeat_byte(0x5f);
+    escrow
+        .setSourceFeeRecipient(fee_recipient)
+        .send()
+        .await
+        .unwrap()
+        .get_receipt()
+        .await
+        .unwrap();
+    escrow
+        .setSourceFee(source_platform, fee)
+        .send()
+        .await
+        .unwrap()
+        .get_receipt()
+        .await
+        .unwrap();
     let receipt = escrow
         .depositWithSource(
             platform_id,
@@ -1125,7 +1143,7 @@ async fn escrows_value_against_an_unclaimed_handle() {
             source_platform,
             source_id,
         )
-        .value(amount)
+        .value(amount + fee)
         .send()
         .await
         .unwrap()
@@ -1165,9 +1183,10 @@ async fn escrows_value_against_an_unclaimed_handle() {
             refundable_at,
             source_platform,
             source_id,
-            U256::ZERO
+            fee
         )
     );
+    assert_eq!(provider.get_balance(fee_recipient).await.unwrap(), fee);
     let contribution = escrow
         .contribution(node, native, deployer)
         .call()

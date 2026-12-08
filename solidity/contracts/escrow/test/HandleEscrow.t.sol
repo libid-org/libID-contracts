@@ -46,7 +46,7 @@ contract HandleEscrowV2 is HandleEscrow {
         mapping(bytes32 => mapping(address => uint256)) round;
         mapping(bytes32 => mapping(address => mapping(uint256 => mapping(address => HandleEscrow.Contribution))))
             contributions;
-        uint256 sourceFee;
+        mapping(bytes32 => uint256) sourceFees;
         address sourceFeeRecipient;
         uint256 appended;
     }
@@ -557,7 +557,8 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         assertEq(address(escrow).balance, escrow.escrowed(aliceNode, NATIVE));
     }
 
-    /// Deposits without a source pay no fee, whichever function made them.
+    /// Deposits without a source pay no fee, whichever function made them, nor does a source
+    /// on a platform without a fee.
     function test_aDepositWithoutASourcePaysNoFee() public {
         _setSourceFee();
         vm.startPrank(sender);
@@ -566,9 +567,12 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         vm.expectEmit(address(escrow));
         emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), 0, 0, 0);
         escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, 0, 0);
+        vm.expectEmit(address(escrow));
+        emit HandleEscrow.Deposited(aliceNode, NATIVE, sender, 0, 1 ether, graceEnd(escrow), YOUTUBE, VIDEO, 0);
+        escrow.depositWithSource{value: 1 ether}(X, aliceNode, NATIVE, 1 ether, YOUTUBE, VIDEO);
         vm.stopPrank();
         assertEq(treasury.balance, 0);
-        assertEq(escrow.escrowed(aliceNode, NATIVE), 3 ether);
+        assertEq(escrow.escrowed(aliceNode, NATIVE), 4 ether);
     }
 
     /// A source deposit paid through to a holder sends the fee and gets it back.
@@ -600,21 +604,29 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         vm.stopPrank();
     }
 
-    /// Only the owner sets the fee, to a recipient that can be paid.
+    /// Only the owner sets a platform's fee and the recipient, which must be payable before
+    /// a fee is set.
     function test_onlyTheOwnerSetsTheSourceFee() public {
-        vm.prank(bob);
-        vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, bob));
-        escrow.setSourceFee(FEE, bob);
+        bytes memory unauthorized = abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, bob);
+        vm.startPrank(bob);
+        vm.expectRevert(unauthorized);
+        escrow.setSourceFee(X, FEE);
+        vm.expectRevert(unauthorized);
+        escrow.setSourceFeeRecipient(bob);
+        vm.stopPrank();
         vm.startPrank(owner);
         vm.expectRevert(abi.encodeWithSelector(HandleEscrow.BadRecipient.selector, address(0)));
-        escrow.setSourceFee(FEE, address(0));
+        escrow.setSourceFee(X, FEE);
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.BadRecipient.selector, address(0)));
+        escrow.setSourceFeeRecipient(address(0));
         vm.expectRevert(abi.encodeWithSelector(HandleEscrow.BadRecipient.selector, address(escrow)));
-        escrow.setSourceFee(FEE, address(escrow));
+        escrow.setSourceFeeRecipient(address(escrow));
         vm.stopPrank();
-        assertEq(escrow.sourceFee(), 0);
+        assertEq(escrow.sourceFee(X), 0);
         assertEq(escrow.sourceFeeRecipient(), address(0));
         _setSourceFee();
-        assertEq(escrow.sourceFee(), FEE);
+        assertEq(escrow.sourceFee(X), FEE);
+        assertEq(escrow.sourceFee(YOUTUBE), 0);
         assertEq(escrow.sourceFeeRecipient(), treasury);
     }
 
@@ -1070,7 +1082,7 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, bob));
         escrow.upgradeToAndCall(address(next), "");
         vm.prank(owner);
-        escrow.upgradeToAndCall(address(next), abi.encodeCall(HandleEscrow.setSourceFee, (0, treasury)));
+        escrow.upgradeToAndCall(address(next), abi.encodeCall(HandleEscrow.setSourceFeeRecipient, (treasury)));
         assertEq(escrow.sourceFeeRecipient(), treasury, "the upgrade call sets the recipient");
     }
 
@@ -1108,11 +1120,16 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         return ["Alice", "alice", "ALICE"];
     }
 
+    /// Charge `FEE` on X sources, paid to `treasury`.
     function _setSourceFee() internal {
+        vm.startPrank(owner);
         vm.expectEmit(address(escrow));
-        emit HandleEscrow.SourceFeeSet(FEE, treasury);
-        vm.prank(owner);
-        escrow.setSourceFee(FEE, treasury);
+        emit HandleEscrow.SourceFeeRecipientSet(treasury);
+        escrow.setSourceFeeRecipient(treasury);
+        vm.expectEmit(address(escrow));
+        emit HandleEscrow.SourceFeeSet(X, FEE);
+        escrow.setSourceFee(X, FEE);
+        vm.stopPrank();
     }
 
     /// Pay alice on X 1 ether, by text when `byText`, else by node.
