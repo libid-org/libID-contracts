@@ -583,8 +583,12 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         assertEq(treasury.balance, 0);
     }
 
-    /// A source deposit's value must be its native amount plus the fee exactly.
+    /// A source deposit's value must be its native amount plus the fee exactly; with no fee, a
+    /// wrong value is a `ValueMismatch`.
     function test_aWrongSourceFeeIsRefused() public {
+        vm.prank(sender);
+        vm.expectRevert(abi.encodeWithSelector(HandleEscrow.ValueMismatch.selector, 1 ether, 2 ether));
+        escrow.depositWithSource{value: 2 ether}(X, aliceNode, NATIVE, 1 ether, X, POST);
         _setSourceFee();
         vm.startPrank(sender);
         vm.expectRevert(abi.encodeWithSelector(HandleEscrow.WrongSourceFee.selector, 1 ether + FEE, 1 ether));

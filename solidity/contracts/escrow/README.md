@@ -30,8 +30,9 @@ referral splitter log no source.
 
 A deposit with a source pays `sourceFee()` in the native token on top of its
 amount, so its value is `amount + sourceFee()` for the native token and
-`sourceFee()` for an ERC-20. Any other value reverts
-`WrongSourceFee(expected, provided)`, both whole `msg.value`s. An escrowed
+`sourceFee()` for an ERC-20. When a fee is set, any other value reverts
+`WrongSourceFee(expected, provided)`, both whole `msg.value`s; while the fee
+is 0 it reverts `ValueMismatch`, as a deposit without a source does. An escrowed
 deposit pays the fee to `sourceFeeRecipient()` and logs it as `Deposited`'s
 `fee`. A deposit paid through to a holder returns the fee to `msg.sender` in
 the same call, so the sender always sends the same value; a sender that
@@ -39,6 +40,11 @@ refuses native value cannot make a fee-bearing deposit to a held handle.
 Deposits without a source, `(0, 0)` included, pay nothing. The owner sets
 both with `setSourceFee(fee, recipient)`, which logs `SourceFeeSet`; the fee
 starts at 0.
+
+The fee pays for an attempt to notify, not for a reply. It is not returned
+when the tip notifier replies to nothing: for example, when the source is
+not a readable X post, the recipient's handle is not in it, an earlier
+deposit already got the reply, or the token is not one it lists.
 
 ```solidity
 bytes32 post = bytes32(uint256(1866000000000000000));
@@ -62,9 +68,10 @@ A source is only what the sender claims the deposit is for. Anyone can log
 any pair, in the native token too, so it proves neither that the post exists
 nor that it relates to the handle:
 
-- Key anything deduplicated or marked "already paid" by `sender` as well as
-  the source. Otherwise a 1-wei deposit naming the same post blocks the real
-  payment.
+- Anything deduplicated per source goes to the first deposit that names it,
+  whoever sent it. The tip notifier replies once per post and recipient: the
+  first deposit that pays the fee gets the reply, and a later one from another
+  sender gets none.
 - Before showing a source, require a minimum amount, a known sender, or both.
 
 A source names its post, whose author and mentions are public, so it can
