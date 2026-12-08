@@ -60,9 +60,10 @@ contract HandleEscrow is
         /// handle node -> token -> round -> sender -> contribution. In the
         /// current round the amounts sum to `held`.
         mapping(bytes32 => mapping(address => mapping(uint256 => mapping(address => Contribution)))) contributions;
-        /// Native value a deposit with a source pays on top, for its notification.
-        uint256 sourceFee;
-        /// Where `sourceFee` goes.
+        /// source platform -> native value a deposit with that source pays on top,
+        /// for its notification.
+        mapping(bytes32 => uint256) sourceFees;
+        /// Where source fees go.
         address sourceFeeRecipient;
     }
 
@@ -135,8 +136,11 @@ contract HandleEscrow is
         uint256 received
     );
 
-    /// @notice A deposit with a source pays `fee` to `recipient` from now on.
-    event SourceFeeSet(uint256 fee, address recipient);
+    /// @notice A deposit with a source on `platform` pays `fee` from now on.
+    event SourceFeeSet(bytes32 indexed platform, uint256 fee);
+
+    /// @notice Source fees are paid to `recipient` from now on.
+    event SourceFeeRecipientSet(address recipient);
 
     // ─── Errors ─────────────────────────────────────────────────────
 
@@ -201,24 +205,33 @@ contract HandleEscrow is
         return _s().registry;
     }
 
-    /// @notice Native value a deposit with a source sends on top of its amount.
-    function sourceFee() external view returns (uint256) {
-        return _s().sourceFee;
+    /// @notice Native value a deposit with a source on `platform` sends on top of its
+    ///         amount; 0 logs the source free.
+    function sourceFee(bytes32 platform) external view returns (uint256) {
+        return _s().sourceFees[platform];
     }
 
-    /// @notice Where `sourceFee` goes.
+    /// @notice Where source fees go.
     function sourceFeeRecipient() external view returns (address) {
         return _s().sourceFeeRecipient;
     }
 
-    /// @notice Charge `fee` on each deposit with a source from now on, paid to `recipient`.
-    ///         Reverts `BadRecipient` for the zero address or this contract.
-    function setSourceFee(uint256 fee, address recipient) external onlyOwner {
-        if (recipient == address(0) || recipient == address(this)) revert BadRecipient(recipient);
+    /// @notice Charge `fee` on each deposit with a source on `platform` from now on.
+    ///         Reverts `BadRecipient(address(0))` for a non-zero fee while no recipient
+    ///         is set. Platform 0 names no source and is never charged.
+    function setSourceFee(bytes32 platform, uint256 fee) external onlyOwner {
         HandleEscrowStorage storage $ = _s();
-        $.sourceFee = fee;
-        $.sourceFeeRecipient = recipient;
-        emit SourceFeeSet(fee, recipient);
+        if (fee != 0 && $.sourceFeeRecipient == address(0)) revert BadRecipient(address(0));
+        $.sourceFees[platform] = fee;
+        emit SourceFeeSet(platform, fee);
+    }
+
+    /// @notice Pay source fees to `recipient` from now on. Reverts `BadRecipient` for the
+    ///         zero address or this contract.
+    function setSourceFeeRecipient(address recipient) external onlyOwner {
+        if (recipient == address(0) || recipient == address(this)) revert BadRecipient(recipient);
+        _s().sourceFeeRecipient = recipient;
+        emit SourceFeeRecipientSet(recipient);
     }
 
     // ─── Depositing ─────────────────────────────────────────────────
@@ -266,7 +279,7 @@ contract HandleEscrow is
     ///         `SourceIdWithoutPlatform` or `SourceWithoutId` otherwise; nothing else is checked.
     ///         The post's author and mentions are public, so a source can reveal whom a
     ///         deposit by node pays.
-    ///         With a source, `msg.value` carries `sourceFee` on top. A wrong value reverts
+    ///         With a source, `msg.value` carries `sourceFee(sourcePlatform)` on top. A wrong value reverts
     ///         `WrongSourceFee` when a fee is set, `ValueMismatch` while it is 0. A deposit paid
     ///         through to a holder returns the fee to `msg.sender`.
     function depositWithSource(
@@ -312,7 +325,7 @@ contract HandleEscrow is
         if (amount == 0) revert ZeroAmount();
         if (token != NATIVE && token.code.length == 0) revert BadToken(token);
         HandleEscrowStorage storage $ = _s();
-        uint256 fee = sourcePlatform == 0 ? 0 : $.sourceFee;
+        uint256 fee = sourcePlatform == 0 ? 0 : $.sourceFees[sourcePlatform];
         uint256 value = (token == NATIVE ? amount : 0) + fee;
         if (msg.value != value) {
             if (fee != 0) revert WrongSourceFee(value, msg.value);

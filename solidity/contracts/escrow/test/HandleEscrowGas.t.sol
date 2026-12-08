@@ -31,7 +31,7 @@ abstract contract HandleEscrowGasBase is Test {
     bytes32 heldNode = TestNodes.handleNode(X, "held");
 
     HandleEscrow escrow;
-    /// The escrow's `sourceFee`, kept here so measuring reads none of the escrow's state.
+    /// The escrow's `sourceFee(X)`, kept here so measuring reads none of the escrow's state.
     uint256 fee;
 
     function setUp() public virtual {
@@ -139,8 +139,10 @@ contract HandleEscrowSourceFeeGasTest is HandleEscrowGasBase {
         address treasury = makeAddr("treasury");
         vm.deal(treasury, 1);
         fee = 1;
-        vm.prank(owner);
-        escrow.setSourceFee(fee, treasury);
+        vm.startPrank(owner);
+        escrow.setSourceFeeRecipient(treasury);
+        escrow.setSourceFee(X, fee);
+        vm.stopPrank();
     }
 
     function test_depositWithSource() public {

@@ -1,10 +1,10 @@
 {
-  "deposit(escrowed)": "105730",
-  "deposit(escrowed, again)": "54430",
-  "deposit(forwarded)": "78007",
-  "deposit(forwarded, funded holder)": "35907",
-  "depositWithSource(escrowed)": "108007",
-  "depositWithSource(escrowed, fee)": "119572",
-  "depositWithSource(forwarded)": "80308",
-  "depositWithSource(forwarded, fee)": "87221"
+  "deposit(escrowed)": "105708",
+  "deposit(escrowed, again)": "54408",
+  "deposit(forwarded)": "77985",
+  "deposit(forwarded, funded holder)": "35885",
+  "depositWithSource(escrowed)": "108046",
+  "depositWithSource(escrowed, fee)": "119611",
+  "depositWithSource(forwarded)": "80347",
+  "depositWithSource(forwarded, fee)": "87260"
 }
