@@ -13,6 +13,110 @@ escrow.claim(handleNode, tokens, recipient);   // the handle's holder
 escrow.refund(handleNode, token, recipient);   // the sender, from refundableAt, while unclaimed
 ```
 
+## Source
+
+`depositWithSource` and `depositToHandleWithSource` are `deposit` and
+`depositToHandle` with two more arguments: `sourcePlatform`, the platform key
+of the post the deposit pays for, and `sourceId`, the post's id. `Deposited`
+and `Forwarded` log both as given; `deposit` and `depositToHandle` log
+`(bytes32(0), bytes32(0))`, no source. The two are both zero or both
+non-zero. The escrow parses nothing else and stores nothing.
+
+`ILibIDEscrow` has no source functions, so deposits through `LibID` and the
+referral splitter log no source.
+
+A deposit with a source pays its source platform's fee,
+`sourceFee(sourcePlatform)`, in the native token on top of its amount, so its
+value is `amount + fee` for the native token and `fee` for an ERC-20. An
+escrowed deposit pays the fee to `sourceFeeRecipient()` and logs it as
+`Deposited`'s `fee`. A deposit paid through to a holder returns the fee to
+`msg.sender` in the same call, so the sender always sends the same value; a
+sender that refuses native value cannot make a fee-bearing deposit to a held
+handle. Deposits without a source, and sources on a platform without a fee,
+pay nothing.
+
+The owner sets the one recipient with `setSourceFeeRecipient`, and each
+platform's fee with `setSourceFee`. Fees start at 0. A non-zero fee can be
+set only once a recipient is, and never for platform 0, which names no
+source. The recipient must accept the native token: while it refuses, every
+escrowed deposit that pays a fee reverts. Keep a platform's fee at 0 on a chain until
+the tip notifier posts for that platform there.
+
+The fee pays for an attempt to notify, not for a reply. It is not returned
+when the tip notifier replies to nothing: for example, when the source is
+not a readable X post, the recipient's handle is not in it, an earlier
+deposit already got the reply, or the token is not one it lists.
+
+```solidity
+bytes32 post = bytes32(uint256(1866000000000000000));
+escrow.depositWithSource{value: amount + escrow.sourceFee(PLATFORM_X)}(platformId, handleNode, escrow.NATIVE(), amount, PLATFORM_X, post);
+```
+
+`sourceId` holds one of two encodings:
+
+- a numeric id, such as an X post's, is the big-endian unsigned integer in the
+  32 bytes;
+- a text id of up to 32 bytes, such as a YouTube video's, is left-aligned and
+  zero-padded.
+
+The libID spec will define, per platform, which encoding applies and the
+link template. It does not yet, so readers render no source links until it
+does. Then a reader builds the link from the platform's template only, and
+shows none for a platform the spec does not define or an id that does not
+match its platform's format.
+
+A source is only what the sender claims the deposit is for. Anyone can log
+any pair, in the native token too, so it proves neither that the post exists
+nor that it relates to the handle:
+
+- Anything deduplicated per source goes to the first deposit that names it,
+  whoever sent it. The tip notifier replies once per post and recipient: the
+  first deposit that pays the fee gets the reply, and a later one from another
+  sender gets none.
+- Before showing a source, require a minimum amount, a known sender, or both.
+
+A source names its post, whose author and mentions are public, so it can
+reveal whom a deposit by node pays.
+
+## Logs before the source
+
+Proxies upgraded from code without a source hold `Deposited` and `Forwarded`
+in an earlier shape, under another topic0, which
+`IHandleEscrowLegacyEvents.sol` declares. The escrows each network runs are
+in [chain-configurations' network files](https://github.com/libid-org/chain-configurations/tree/main/networks).
+
+`IHandleEscrowLegacyEvents` ships in `libid_contracts::bindings::escrow`,
+and as `handleEscrowLegacyEventsAbi` in `@libid/contracts/abis`, so a reader
+decodes both shapes from this repository:
+
+```ts
+import { handleEscrowAbi, handleEscrowLegacyEventsAbi } from '@libid/contracts/abis'
+
+const abi = [...handleEscrowAbi, ...handleEscrowLegacyEventsAbi]
+// decodeEventLog({ abi, data, topics }) decodes either shape.
+```
+
+Filter logs on both topic0s. Selecting an event by name, as viem's
+`eventName` does, picks one shape and misses the other.
+
+Roll the upgrade out in this order:
+
+1. Ship every reader (the indexer, the site) decoding both shapes.
+2. Then upgrade the proxy. A reader on one shape drops every deposit logged in
+   the other.
+
+Before upgrading a network's proxy, run `HandleEscrowUpgradeFork.t.sol`
+against it once. It upgrades the live proxy on a fork and checks that the
+books read back unchanged and both deposit shapes log as documented. CI skips
+it, and it fails by design once the proxy runs the source code. It skips when
+the forked registry takes no X bindings. From `solidity/`, with the network's
+RPC and the `handle_escrow` of its chain-configurations network file:
+
+```sh
+FORK_RPC_URL=<rpc> FORK_HANDLE_ESCROW=<handle_escrow> \
+forge test --match-path contracts/escrow/test/HandleEscrowUpgradeFork.t.sol
+```
+
 ## Who owns a deposit
 
 - A deposit belongs to `msg.sender`, the only address that can refund it, to

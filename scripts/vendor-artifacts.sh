@@ -90,6 +90,7 @@ ABIS=(
     "IdentityRegistry:IdentityRegistry"
     "HandleResolver:HandleResolver"
     "HandleEscrow:HandleEscrow"
+    "IHandleEscrowLegacyEvents:IHandleEscrowLegacyEvents"
     "ReferralSplitter:ReferralSplitter"
     "LibidFactory:LibidFactory"
     "ERC1967Proxy:ERC1967Proxy"

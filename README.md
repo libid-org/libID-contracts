@@ -134,9 +134,10 @@ proxy onto it:
 - The `x`, `github` and `google` ceremonies are at ceremony version 1 with
   node-carrying payloads, so a client built for another payload shape is
   refused at decode.
-- `HandleEscrow` is deployed against this registry, never upgraded or
-  re-pointed: its deposits are keyed by handle node, and `initialize` reverts
-  unless the registry's `nodeKeyed()` returns true.
+- `HandleEscrow` is deployed against this registry, never upgraded from an
+  escrow keyed otherwise nor re-pointed: its deposits are keyed by handle node,
+  and `initialize` reverts unless the registry's `nodeKeyed()` returns true.
+  A storage-compatible upgrade of this escrow is unaffected.
 
 ## Releasing
 

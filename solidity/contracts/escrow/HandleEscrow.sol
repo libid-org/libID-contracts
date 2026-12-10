@@ -60,6 +60,11 @@ contract HandleEscrow is
         /// handle node -> token -> round -> sender -> contribution. In the
         /// current round the amounts sum to `held`.
         mapping(bytes32 => mapping(address => mapping(uint256 => mapping(address => Contribution)))) contributions;
+        /// source platform -> native value a deposit with that source pays on top,
+        /// for its notification.
+        mapping(bytes32 => uint256) sourceFees;
+        /// Where source fees go.
+        address sourceFeeRecipient;
     }
 
     // keccak256(abi.encode(uint256(keccak256("libid.storage.HandleEscrow")) - 1)) & ~bytes32(uint256(0xff))
@@ -77,24 +82,33 @@ contract HandleEscrow is
     /// @notice `sender` escrowed value for a node nobody holds, under `round`.
     ///         `amount` is what arrived; `sender`'s whole contribution is
     ///         refundable from `refundableAt` until the round's claim.
+    ///         `sourcePlatform` and `sourceId` name what the deposit pays for, or are
+    ///         zero for none. `fee` is the native value paid to `sourceFeeRecipient`.
     event Deposited(
         bytes32 indexed handleNode,
         address indexed token,
         address indexed sender,
         uint256 round,
         uint256 amount,
-        uint64 refundableAt
+        uint64 refundableAt,
+        bytes32 sourcePlatform,
+        bytes32 sourceId,
+        uint256 fee
     );
 
     /// @notice `sender`'s deposit for a held node was paid straight to `holder`.
     ///         `amount` was asked for; `received` is what the holder gained.
+    ///         `sourcePlatform` and `sourceId` name what the deposit pays for, or are
+    ///         zero for none.
     event Forwarded(
         bytes32 indexed handleNode,
         address indexed token,
         address indexed sender,
         address holder,
         uint256 amount,
-        uint256 received
+        uint256 received,
+        bytes32 sourcePlatform,
+        bytes32 sourceId
     );
 
     /// @notice The holder took what was held in one token, closing `round`.
@@ -122,14 +136,22 @@ contract HandleEscrow is
         uint256 received
     );
 
+    /// @notice A deposit with a source on `platform` pays `fee` from now on.
+    event SourceFeeSet(bytes32 indexed platform, uint256 fee);
+
+    /// @notice Source fees are paid to `recipient` from now on.
+    event SourceFeeRecipientSet(address recipient);
+
     // ─── Errors ─────────────────────────────────────────────────────
 
     /// Nothing was asked for, or nothing arrived.
     error ZeroAmount();
     /// The caller holds the node it is paying.
     error PayingYourself(address holder);
-    /// Native value must equal the amount, and a token deposit carries none.
+    /// Native value past any source fee must equal the amount, and a token deposit carries none.
     error ValueMismatch(uint256 expected, uint256 provided);
+    /// `msg.value` is below the source fee `fee`, or, for a token, is not exactly `fee`.
+    error WrongSourceFee(uint256 fee, uint256 value);
     /// Nothing is held for this handle node in any of the tokens asked for.
     error NothingHeld(bytes32 handleNode);
     /// The caller does not hold this handle node.
@@ -156,6 +178,12 @@ contract HandleEscrow is
     error RenounceDisabled();
     /// A deposit to an unheld node on a platform nobody can bind now, so nobody could claim.
     error PlatformAcceptsNoBindings(bytes32 platformId);
+    /// A deposit names a source id but no source platform.
+    error SourceIdWithoutPlatform(bytes32 sourceId);
+    /// A deposit names a source platform but no source id.
+    error SourceWithoutId(bytes32 sourcePlatform);
+    /// A source fee is set for platform 0, which names no source.
+    error FeeWithoutPlatform();
 
     // ─── Setup ──────────────────────────────────────────────────────
 
@@ -179,6 +207,37 @@ contract HandleEscrow is
         return _s().registry;
     }
 
+    /// @notice Native value a deposit with a source on `platform` sends on top of its
+    ///         amount; 0 logs the source free.
+    function sourceFee(bytes32 platform) external view returns (uint256) {
+        return _s().sourceFees[platform];
+    }
+
+    /// @notice Where source fees go.
+    function sourceFeeRecipient() external view returns (address) {
+        return _s().sourceFeeRecipient;
+    }
+
+    /// @notice Charge `fee` on each deposit with a source on `platform` from now on.
+    ///         Reverts `BadRecipient(address(0))` for a non-zero fee while no recipient
+    ///         is set, and `FeeWithoutPlatform` for platform 0, which names no source.
+    function setSourceFee(bytes32 platform, uint256 fee) external onlyOwner {
+        if (platform == 0) revert FeeWithoutPlatform();
+        HandleEscrowStorage storage $ = _s();
+        if (fee != 0 && $.sourceFeeRecipient == address(0)) revert BadRecipient(address(0));
+        $.sourceFees[platform] = fee;
+        emit SourceFeeSet(platform, fee);
+    }
+
+    /// @notice Pay source fees to `recipient` from now on. Reverts `BadRecipient` for the
+    ///         zero address or this contract. The fee is sent on each escrowed deposit, so a
+    ///         recipient that refuses native value makes those deposits revert.
+    function setSourceFeeRecipient(address recipient) external onlyOwner {
+        if (recipient == address(0) || recipient == address(this)) revert BadRecipient(recipient);
+        _s().sourceFeeRecipient = recipient;
+        emit SourceFeeRecipientSet(recipient);
+    }
+
     // ─── Depositing ─────────────────────────────────────────────────
 
     /// @notice Pay `amount` of `token` to a handle node (`IdentityRegistry.handleNodeOf`):
@@ -200,7 +259,7 @@ contract HandleEscrow is
         payable
         nonReentrant
     {
-        _deposit(handleNode, platformId, token, amount);
+        _deposit(handleNode, platformId, token, amount, 0, 0);
     }
 
     /// @notice `deposit` to a handle given as text, which the calldata and the log
@@ -213,26 +272,72 @@ contract HandleEscrow is
         nonReentrant
     {
         bytes32 handleNode = _s().registry.handleNodeOf(platformId, handle);
-        _deposit(handleNode, platformId, token, amount);
+        _deposit(handleNode, platformId, token, amount, 0, 0);
         emit HandleRevealed(platformId, handleNode, HandleNode.fold(handle));
     }
 
-    function _deposit(bytes32 handleNode, bytes32 platformId, address token, uint256 amount) private {
-        if (amount == 0) revert ZeroAmount();
-        if (token == NATIVE) {
-            if (msg.value != amount) revert ValueMismatch(amount, msg.value);
-        } else {
-            if (token.code.length == 0) revert BadToken(token);
-            if (msg.value != 0) revert ValueMismatch(0, msg.value);
-        }
+    /// @notice `deposit`, logging the post `sourceId` on `sourcePlatform` it pays for
+    ///         (both zero for none), with `sourceFee(sourcePlatform)` on top of the value.
+    ///         Reverts `SourceIdWithoutPlatform` or `SourceWithoutId` when only one is zero,
+    ///         `WrongSourceFee` when the value is below the fee or, for a token, not exactly
+    ///         the fee, then `ValueMismatch` on the value past the fee.
+    function depositWithSource(
+        bytes32 platformId,
+        bytes32 handleNode,
+        address token,
+        uint256 amount,
+        bytes32 sourcePlatform,
+        bytes32 sourceId
+    ) external payable nonReentrant {
+        _checkSource(sourcePlatform, sourceId);
+        _deposit(handleNode, platformId, token, amount, sourcePlatform, sourceId);
+    }
 
+    /// @notice `depositToHandle`, logging its source and paying its fee as `depositWithSource` does.
+    function depositToHandleWithSource(
+        bytes32 platformId,
+        string calldata handle,
+        address token,
+        uint256 amount,
+        bytes32 sourcePlatform,
+        bytes32 sourceId
+    ) external payable nonReentrant {
+        _checkSource(sourcePlatform, sourceId);
+        bytes32 handleNode = _s().registry.handleNodeOf(platformId, handle);
+        _deposit(handleNode, platformId, token, amount, sourcePlatform, sourceId);
+        emit HandleRevealed(platformId, handleNode, HandleNode.fold(handle));
+    }
+
+    function _checkSource(bytes32 sourcePlatform, bytes32 sourceId) private pure {
+        if (sourcePlatform == 0 && sourceId != 0) revert SourceIdWithoutPlatform(sourceId);
+        if (sourcePlatform != 0 && sourceId == 0) revert SourceWithoutId(sourcePlatform);
+    }
+
+    function _deposit(
+        bytes32 handleNode,
+        bytes32 platformId,
+        address token,
+        uint256 amount,
+        bytes32 sourcePlatform,
+        bytes32 sourceId
+    ) private {
+        if (amount == 0) revert ZeroAmount();
+        if (token != NATIVE && token.code.length == 0) revert BadToken(token);
         HandleEscrowStorage storage $ = _s();
+        uint256 fee = sourcePlatform == 0 ? 0 : $.sourceFees[sourcePlatform];
+        if (fee != 0 && (msg.value < fee || (token != NATIVE && msg.value != fee))) {
+            revert WrongSourceFee(fee, msg.value);
+        }
+        uint256 expected = token == NATIVE ? amount : 0;
+        if (msg.value - fee != expected) revert ValueMismatch(expected, msg.value - fee);
+
         (address holder,) = $.registry.handleBinding(handleNode);
         if (holder != address(0)) {
             if (holder == msg.sender) revert PayingYourself(holder);
             uint256 received = _move(token, msg.sender, holder, amount);
             if (received == 0) revert ZeroAmount();
-            emit Forwarded(handleNode, token, msg.sender, holder, amount, received);
+            if (fee != 0) _sendNative(msg.sender, fee);
+            emit Forwarded(handleNode, token, msg.sender, holder, amount, received, sourcePlatform, sourceId);
             return;
         }
 
@@ -248,7 +353,8 @@ contract HandleEscrow is
         // forge-lint: disable-next-line(unsafe-typecast)
         current[msg.sender] = Contribution({amount: uint192(total), refundableAt: refundableAt});
         $.held[handleNode][token] += credited;
-        emit Deposited(handleNode, token, msg.sender, round, credited, refundableAt);
+        if (fee != 0) _sendNative($.sourceFeeRecipient, fee);
+        emit Deposited(handleNode, token, msg.sender, round, credited, refundableAt, sourcePlatform, sourceId, fee);
     }
 
     // ─── Claiming ───────────────────────────────────────────────────
