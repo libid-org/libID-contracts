@@ -19,38 +19,28 @@ escrow.refund(handleNode, token, recipient);   // the sender, from refundableAt,
 `depositToHandle` with two more arguments: `sourcePlatform`, the platform key
 of the post the deposit pays for, and `sourceId`, the post's id. `Deposited`
 and `Forwarded` log both as given; `deposit` and `depositToHandle` log
-`(bytes32(0), bytes32(0))`, no source. The pair is both zero or both
-non-zero: a zero platform with an id reverts
-`SourceIdWithoutPlatform(sourceId)`, a platform with a zero id reverts
-`SourceWithoutId(sourcePlatform)`. The escrow parses nothing else and stores
-nothing.
+`(bytes32(0), bytes32(0))`, no source. The two are both zero or both
+non-zero. The escrow parses nothing else and stores nothing.
 
 `ILibIDEscrow` has no source functions, so deposits through `LibID` and the
 referral splitter log no source.
 
 A deposit with a source pays its source platform's fee,
 `sourceFee(sourcePlatform)`, in the native token on top of its amount, so its
-value is `amount + fee` for the native token and `fee` for an ERC-20. A value
-that does not cover a set fee, or an ERC-20 deposit's value other than the
-fee, reverts `WrongSourceFee(fee, msg.value)`. Past the fee, a value other
-than the native amount (0 for an ERC-20) reverts
-`ValueMismatch(expected, msg.value - fee)`, as it does with no fee. An
+value is `amount + fee` for the native token and `fee` for an ERC-20. An
 escrowed deposit pays the fee to `sourceFeeRecipient()` and logs it as
 `Deposited`'s `fee`. A deposit paid through to a holder returns the fee to
 `msg.sender` in the same call, so the sender always sends the same value; a
 sender that refuses native value cannot make a fee-bearing deposit to a held
-handle. Deposits without a source, `(0, 0)` included, and sources on a
-platform without a fee pay nothing.
+handle. Deposits without a source, and sources on a platform without a fee,
+pay nothing.
 
-The owner sets the one recipient with `setSourceFeeRecipient(recipient)`,
-which logs `SourceFeeRecipientSet`, and each platform's fee with
-`setSourceFee(platform, fee)`, which logs `SourceFeeSet`. Fees start at 0,
-and a non-zero fee reverts `BadRecipient(address(0))` until a recipient is
-set. Platform 0 names no source, so `setSourceFee(0, fee)` reverts
-`FeeWithoutPlatform`. The recipient must accept the native token: while it refuses, every
-escrowed deposit that pays a fee reverts `NativeTransferFailed`. Keep a
-platform's fee at 0 on a chain until the tip notifier posts for that platform
-there.
+The owner sets the one recipient with `setSourceFeeRecipient`, and each
+platform's fee with `setSourceFee`. Fees start at 0. A non-zero fee can be
+set only once a recipient is, and never for platform 0, which names no
+source. The recipient must accept the native token: while it refuses, every
+escrowed deposit that pays a fee reverts. Keep a platform's fee at 0 on a chain until
+the tip notifier posts for that platform there.
 
 The fee pays for an attempt to notify, not for a reply. It is not returned
 when the tip notifier replies to nothing: for example, when the source is
@@ -95,10 +85,9 @@ in an earlier shape, under another topic0, which
 `IHandleEscrowLegacyEvents.sol` declares. The escrows each network runs are
 in [chain-configurations' network files](https://github.com/libid-org/chain-configurations/tree/main/networks).
 
-`IHandleEscrowLegacyEvents` ships as
-`IHandleEscrowLegacyEvents` in `libid_contracts::bindings::escrow` and as
-`handleEscrowLegacyEventsAbi` in `@libid/contracts/abis`, so a reader decodes
-both shapes from this repository:
+`IHandleEscrowLegacyEvents` ships in `libid_contracts::bindings::escrow`,
+and as `handleEscrowLegacyEventsAbi` in `@libid/contracts/abis`, so a reader
+decodes both shapes from this repository:
 
 ```ts
 import { handleEscrowAbi, handleEscrowLegacyEventsAbi } from '@libid/contracts/abis'

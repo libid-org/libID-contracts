@@ -276,18 +276,11 @@ contract HandleEscrow is
         emit HandleRevealed(platformId, handleNode, HandleNode.fold(handle));
     }
 
-    /// @notice `deposit`, logging what it pays for in its `Deposited` or `Forwarded`: post
-    ///         `sourceId` on platform `sourcePlatform`, or zero for none. `sourceId` is a
-    ///         numeric id as a big-endian integer, or a text id left-aligned; the libID spec
-    ///         is to say which per platform. The pair is both zero or both non-zero: reverts
-    ///         `SourceIdWithoutPlatform` or `SourceWithoutId` otherwise; nothing else is checked.
-    ///         The post's author and mentions are public, so a source can reveal whom a
-    ///         deposit by node pays.
-    ///         With a source, `msg.value` carries `sourceFee(sourcePlatform)` on top. Reverts
-    ///         `WrongSourceFee(fee, msg.value)` when a set fee is not covered, or, for a token,
-    ///         is not the whole value; then `ValueMismatch` when the value past the fee is not
-    ///         the native amount. A deposit paid through to a holder returns the
-    ///         fee to `msg.sender`, so a calling contract must accept native value.
+    /// @notice `deposit`, logging the post `sourceId` on `sourcePlatform` it pays for
+    ///         (both zero for none), with `sourceFee(sourcePlatform)` on top of the value.
+    ///         Reverts `SourceIdWithoutPlatform` or `SourceWithoutId` when only one is zero,
+    ///         `WrongSourceFee` when the value is below the fee or, for a token, not exactly
+    ///         the fee, then `ValueMismatch` on the value past the fee.
     function depositWithSource(
         bytes32 platformId,
         bytes32 handleNode,
