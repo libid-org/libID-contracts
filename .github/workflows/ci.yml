@@ -538,10 +538,16 @@ jobs:
           name: release-inputs
           path: ${{ runner.temp }}/release-inputs
 
-      # Only the three gitignored folders libid-contracts packages.
+      # Only the three gitignored folders libid-contracts packages, and no
+      # symlink, which could point the copy at a file outside them.
       - name: Vendored artifacts from the build job
         run: |
           set -euo pipefail
+          links=$(find "$RUNNER_TEMP/release-inputs" -type l)
+          if [ -n "$links" ]; then
+            echo "::error::release-inputs holds symlinks: $links" >&2
+            exit 1
+          fi
           for d in artifacts abi artifacts-testing; do
             cp -R "$RUNNER_TEMP/release-inputs/rust/contracts/$d" rust/contracts/
           done
