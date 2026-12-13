@@ -18,9 +18,10 @@ name: CI
 # the "Releasing" section of the README.
 #
 # A job holding `id-token: write` runs only the checkout, the pinned toolchain
-# or Node, the download of this run's release-inputs artifact, the pinned auth
-# step and the publish. Everything that builds runs in publish-check, which
-# holds no token and uploads that artifact.
+# or Node, the download of this run's release-inputs artifact outside the
+# checkout, the version check, the pinned auth step and the publish.
+# Everything that builds runs in publish-check, which holds no token and
+# uploads that artifact.
 #
 # Every third-party action is pinned by commit SHA, with the tag in a comment.
 
@@ -530,12 +531,20 @@ jobs:
         with:
           toolchain: ${{ env.RUST_VERSION }}
 
-      # This run's build job only: no run id, token or pattern. It lays the
-      # vendored artifacts into rust/contracts and the packages into release/.
+      # This run's build job only: no run id, token or pattern. Outside the
+      # checkout, so no file in it lands where cargo or rustup read config.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-inputs
-          path: .
+          path: ${{ runner.temp }}/release-inputs
+
+      # Only the three gitignored folders libid-contracts packages.
+      - name: Vendored artifacts from the build job
+        run: |
+          set -euo pipefail
+          for d in artifacts abi artifacts-testing; do
+            cp -R "$RUNNER_TEMP/release-inputs/rust/contracts/$d" rust/contracts/
+          done
 
       # Before the token: each crate re-packaged here must equal the build
       # job's .crate, and a version the index holds is skipped only when its
@@ -543,7 +552,9 @@ jobs:
       - name: Versions already on crates.io
         env:
           TAG: ${{ github.event.release.tag_name }}
-        run: ./.github/workflows/scripts/publish-crates.sh check "${TAG#v}" "$RUNNER_TEMP/publish-plan" release/crates
+        run: |
+          ./.github/workflows/scripts/publish-crates.sh check "${TAG#v}" "$RUNNER_TEMP/publish-plan" \
+            "$RUNNER_TEMP/release-inputs/release/crates"
 
       - name: crates.io token from Trusted Publishing
         id: auth
@@ -582,7 +593,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-inputs
-          path: .
+          path: ${{ runner.temp }}/release-inputs
 
       # A prerelease must not become `latest`: 1.2.0-rc.1 publishes under `rc`,
       # a plain release under `latest`. The first prerelease identifier is the
@@ -608,8 +619,9 @@ jobs:
           echo "Publishing with dist-tag: $dist_tag"
           echo "dist-tag=$dist_tag" >> "$GITHUB_OUTPUT"
 
-      # The build job's tarball as it is. A tarball runs no lifecycle script
-      # (npm runs them only for a directory); --ignore-scripts says so.
+      # The build job's tarball as it is, from an empty directory, so npm
+      # reads no project .npmrc. A tarball runs no lifecycle script (npm runs
+      # them only for a directory); --ignore-scripts says so.
       #
       # Auth: npm OIDC trusted publishing, through the package's trusted
       # publisher (libid-org, this repo, ci.yml, npm-deploy). Provenance signs
@@ -621,4 +633,6 @@ jobs:
         run: |
           set -euo pipefail
           npm --version
-          npm publish "release/npm/libid-contracts-${TAG#v}.tgz" --ignore-scripts --access public --tag "$DIST_TAG"
+          tarball="$RUNNER_TEMP/release-inputs/release/npm/libid-contracts-${TAG#v}.tgz"
+          cd "$(mktemp -d)"
+          npm publish "$tarball" --ignore-scripts --access public --tag "$DIST_TAG"
