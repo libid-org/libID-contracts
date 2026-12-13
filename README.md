@@ -154,21 +154,25 @@ git commit -sam "chore: release v0.2.0"
 gh release create v0.2.0 --title "v0.2.0" --generate-notes
 ```
 
-Publishing the release triggers CI's release jobs:
+Publishing the release triggers CI's release jobs. The publish dry-run job
+builds the release without a registry token: it vendors the artifacts, packages
+the three crates and the npm tarball, and uploads them for the jobs below.
 
 1. `verify-tag`: the tag must equal the version in every manifest. The
    `versions` job checks the manifests agree on every PR.
 2. `publish-crates`: after the Solidity, Rust, Generated tables and publish
-   dry-run jobs pass, `cargo publish` of `libid-identity`, `libid-profiles`
-   and `libid-contracts`, in that order, authenticated by crates.io Trusted
-   Publishing: the job runs in the `crates-io` environment and trades its
-   GitHub OIDC token for a short-lived crates.io token. A crate already on
-   crates.io at this version is skipped, so a re-run finishes a partial
-   release.
-3. `publish-npm`: after `publish-crates`, builds and publishes
-   `@libid/contracts` with provenance, authenticated by npm OIDC trusted
-   publishing. A prerelease publishes under its first prerelease identifier
-   as the dist-tag (`1.2.0-rc.1` → `rc`); a plain version under `latest`.
+   dry-run jobs pass, `cargo publish --no-verify` of `libid-identity`,
+   `libid-profiles` and `libid-contracts`, in that order, authenticated by
+   crates.io Trusted Publishing: the job runs in the `crates-io` environment
+   and trades its GitHub OIDC token for a short-lived crates.io token. Before
+   the token, each crate packaged from the checkout must equal the dry-run
+   job's. A version already on crates.io is skipped when its bytes are equal,
+   so a re-run finishes a partial release, and refused when they differ.
+3. `publish-npm`: after `publish-crates`, publishes the dry-run job's
+   `@libid/contracts` tarball with provenance, authenticated by npm OIDC
+   trusted publishing. A prerelease publishes under its first prerelease
+   identifier as the dist-tag (`1.2.0-rc.1` → `rc`); a plain version under
+   `latest`.
 
 ## License
 
