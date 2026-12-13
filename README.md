@@ -160,7 +160,9 @@ Publishing the release triggers CI's release jobs:
    `versions` job checks the manifests agree on every PR.
 2. `publish-crates`: after the Solidity, Rust, Generated tables and publish
    dry-run jobs pass, `cargo publish` of `libid-identity`, `libid-profiles`
-   and `libid-contracts` with `CARGO_REGISTRY_TOKEN`. A crate already on
+   and `libid-contracts`, in that order, authenticated by crates.io Trusted
+   Publishing: the job runs in the `crates-io` environment and trades its
+   GitHub OIDC token for a short-lived crates.io token. A crate already on
    crates.io at this version is skipped, so a re-run finishes a partial
    release.
 3. `publish-npm`: after `publish-crates`, builds and publishes

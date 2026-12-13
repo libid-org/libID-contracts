@@ -456,6 +456,10 @@ jobs:
 
   # crates.io first: it is the harder registry to yank from, so a failure
   # here leaves nothing on npm.
+  # crates.io Trusted Publishing: crates.io trusts this workflow's runs in the
+  # `crates-io` environment, which admits only `v*` tag runs. The job trades
+  # its GitHub OIDC token for a crates.io token that lasts 30 minutes and is
+  # revoked when the job ends; no registry token is stored in the repo.
   publish-crates:
     name: Publish to crates.io
     runs-on: ubuntu-latest
@@ -464,6 +468,10 @@ jobs:
     # `generated-tables` refuses a release whose committed tables differ from
     # their sources.
     needs: [verify-tag, versions, solidity, rust, publish-check, generated-tables]
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -498,15 +506,23 @@ jobs:
             fi
           done
 
+      - name: crates.io token from Trusted Publishing
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
       - name: cargo publish libid-identity
         if: steps.crates-check.outputs.publish-identity == 'true'
         working-directory: rust
-        run: cargo publish -p libid-identity --token "${{ secrets.CARGO_REGISTRY_TOKEN }}"
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish -p libid-identity
 
       - name: cargo publish libid-profiles
         if: steps.crates-check.outputs.publish-profiles == 'true'
         working-directory: rust
-        run: cargo publish -p libid-profiles --token "${{ secrets.CARGO_REGISTRY_TOKEN }}"
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish -p libid-profiles
 
       # Only libid-contracts embeds the artifacts.
       - name: Vendor artifacts
@@ -515,7 +531,9 @@ jobs:
       - name: cargo publish libid-contracts
         if: steps.crates-check.outputs.publish-contracts == 'true'
         working-directory: rust
-        run: cargo publish --allow-dirty -p libid-contracts --token "${{ secrets.CARGO_REGISTRY_TOKEN }}"
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --allow-dirty -p libid-contracts
 
   # npm, with provenance. The publish step describes how it authenticates.
   publish-npm:
