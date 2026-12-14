@@ -19,10 +19,13 @@ library RefCeremonyAttestation {
     error AmbiguousFraming();
     error NotOneRequest(uint256 heads);
     error BytesAfterRequest(uint256 count);
+    error NotOkResponse();
+    error NoResponseBoundary();
 
     bytes internal constant BEARER_PREFIX = "\r\nauthorization: Bearer ";
     bytes internal constant BEARER_SUFFIX = "\r\n";
     bytes internal constant AUTHORIZATION_NEEDLE = "\r\nauthorization:";
+    bytes internal constant OK_STATUS = "HTTP/1.1 200 ";
 
     // ─── Framing, over the transcript rebuilt ───────────────────────
     //
@@ -38,6 +41,27 @@ library RefCeremonyAttestation {
         bytes text;
         /// The revealed range or the commitment an offset belongs to.
         uint256[] owner;
+    }
+
+    /// @dev `CeremonyAttestation.responseBody`'s checks: `HTTP/1.1 200 `
+    ///      in the range at offset 0, then the first four revealed bytes in a
+    ///      row reading `\r\n\r\n`. Returns the offset right after them.
+    function requireOkBody(CeremonyAttestation.DirectionBlock memory block_) internal pure returns (uint256) {
+        ByteMap memory m = _map(block_);
+        if (m.kind.length < OK_STATUS.length) revert NotOkResponse();
+        for (uint256 p = 0; p < OK_STATUS.length; ++p) {
+            if (m.kind[p] != REVEALED || m.owner[p] != m.owner[0] || m.text[p] != OK_STATUS[p]) {
+                revert NotOkResponse();
+            }
+        }
+        for (uint256 p = 0; p + 4 <= m.kind.length; ++p) {
+            bool boundary = true;
+            for (uint256 k = 0; k < 4 && boundary; ++k) {
+                boundary = m.kind[p + k] == REVEALED && m.text[p + k] == (k % 2 == 0 ? bytes1(0x0d) : bytes1(0x0a));
+            }
+            if (boundary) return p + 4;
+        }
+        revert NoResponseBoundary();
     }
 
     function requireFramedCommitment(
@@ -56,21 +80,27 @@ library RefCeremonyAttestation {
         return _framed(block_, prefix, "", true);
     }
 
+    /// @dev Framing in the body: only bytes and commitments from the offset
+    ///      `requireOkBody` returns on.
     function _framed(
         CeremonyAttestation.DirectionBlock memory block_,
         bytes memory prefix,
         bytes memory suffix,
         bool integer
     ) private pure returns (CeremonyAttestation.RangeCommitment memory) {
+        uint256 body = requireOkBody(block_);
         ByteMap memory m = _map(block_);
-        if (_countIn(RefCeremonyFields.normalizeJsonBytes(_revealedText(m)), prefix) > 1) revert AmbiguousFraming();
+        if (_countIn(RefCeremonyFields.normalizeJsonBytes(_revealedText(m, body)), prefix) > 1) {
+            revert AmbiguousFraming();
+        }
 
         uint256 framedCount;
         uint256 which;
         for (uint256 ci = 0; ci < block_.commitments.length; ++ci) {
             CeremonyAttestation.RangeCommitment memory c = block_.commitments[ci];
+            if (c.start < body) continue;
             bool closed = integer ? _numberEndsAt(m, c.end) : _revealedAt(m, c.end, suffix);
-            if (closed && _anchorEndsWith(m, c.start, prefix)) {
+            if (closed && _anchorEndsWith(m, c.start, prefix, body)) {
                 ++framedCount;
                 if (framedCount == 1) which = ci;
             }
@@ -105,11 +135,11 @@ library RefCeremonyAttestation {
         }
     }
 
-    /// @dev Every revealed byte, in transcript order.
-    function _revealedText(ByteMap memory m) private pure returns (bytes memory out) {
+    /// @dev Every revealed byte from `from` on, in transcript order.
+    function _revealedText(ByteMap memory m, uint256 from) private pure returns (bytes memory out) {
         out = new bytes(m.text.length);
         uint256 n;
-        for (uint256 p = 0; p < m.text.length; ++p) {
+        for (uint256 p = from; p < m.text.length; ++p) {
             if (m.kind[p] == REVEALED) out[n++] = m.text[p];
         }
         assembly ("memory-safe") {
@@ -117,15 +147,19 @@ library RefCeremonyAttestation {
         }
     }
 
-    /// @dev Whether the single revealed range ending right before `at` ends with
-    ///      `prefix`, whitespace removed.
-    function _anchorEndsWith(ByteMap memory m, uint256 at, bytes memory prefix) private pure returns (bool) {
-        if (at == 0 || at > m.kind.length || m.kind[at - 1] != REVEALED) return false;
+    /// @dev Whether the single revealed range ending right before `at`, read
+    ///      from `body` on, ends with `prefix`, whitespace removed.
+    function _anchorEndsWith(ByteMap memory m, uint256 at, bytes memory prefix, uint256 body)
+        private
+        pure
+        returns (bool)
+    {
+        if (at <= body || at > m.kind.length || m.kind[at - 1] != REVEALED) return false;
         uint256 range = m.owner[at - 1];
         // The range must end at `at`.
         if (at < m.kind.length && m.kind[at] == REVEALED && m.owner[at] == range) return false;
         uint256 from = at - 1;
-        while (from > 0 && m.kind[from - 1] == REVEALED && m.owner[from - 1] == range) {
+        while (from > body && m.kind[from - 1] == REVEALED && m.owner[from - 1] == range) {
             --from;
         }
         bytes memory text = new bytes(at - from);
@@ -607,7 +641,9 @@ library RefTranscript {
         if (data.sent.revealed[0].start != 0) {
             revert RequestLineNotAtOrigin(data.sent.revealed[0].start);
         }
-        if (!_startsWith(data.sent.revealed[0].value, profile.tokenRequestLine)) revert WrongRequestLine();
+        if (!_startsWith(data.sent.revealed[0].value, bytes.concat(profile.tokenRequestLine, "HTTP/1.1\r\n"))) {
+            revert WrongRequestLine();
+        }
 
         bytes memory body = _tokenBody(data.sent, profile.tokenRequiredHeaders);
 
@@ -654,7 +690,7 @@ library RefTranscript {
                     ? type(uint32).max
                     : data.sent.revealed[0].start);
         }
-        if (!_startsWith(data.sent.revealed[0].value, profile.identityRequestLine)) {
+        if (!_startsWith(data.sent.revealed[0].value, bytes.concat(profile.identityRequestLine, "HTTP/1.1\r\n"))) {
             revert WrongRequestLine();
         }
 
