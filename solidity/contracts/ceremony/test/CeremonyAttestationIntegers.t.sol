@@ -96,6 +96,20 @@ contract CeremonyAttestationIntegersTest is Test {
         this.decode(cut);
     }
 
+    /// A revealed count larger than the bytes after it can hold is truncated,
+    /// refused for less gas than decoding a real record.
+    function test_refusesARevealedCountItsBytesCannotHold() public {
+        vm.expectRevert(CeremonyAttestation.Truncated.selector);
+        this.decode{gas: REAL_TOKEN_DECODE_GAS}(_counts(uint64(1) << 32, 0));
+    }
+
+    /// A commitment count larger than the bytes after it can hold is
+    /// truncated, refused for less gas than decoding a real record.
+    function test_refusesACommitmentCountItsBytesCannotHold() public {
+        vm.expectRevert(CeremonyAttestation.Truncated.selector);
+        this.decode{gas: REAL_TOKEN_DECODE_GAS}(_counts(0, uint64(1) << 32));
+    }
+
     /// Both directions of both records of each real session decode to fields
     /// that encode back to the signed bytes.
     function test_realSessionsEncodeBackToTheirBytes() public view {
@@ -136,6 +150,13 @@ contract CeremonyAttestationIntegersTest is Test {
             at += 3;
         }
         d.length = at;
+    }
+
+    /// A record whose sent direction declares `revealed` ranges and
+    /// `committed` commitments and holds none, then an empty received
+    /// direction.
+    function _counts(uint64 revealed, uint64 committed) private pure returns (bytes memory) {
+        return abi.encodePacked(bytes32(0), uint64(0), uint32(0), uint32(0), revealed, committed, uint64(0), uint64(0));
     }
 
     /// `a` through the encoder the notary's format follows.

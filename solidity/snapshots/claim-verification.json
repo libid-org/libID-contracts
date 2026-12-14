@@ -1,8 +1,8 @@
 {
   "BearerLinkHonkVerifier.verify(github)": "728418",
   "BearerLinkHonkVerifier.verify(x)": "728418",
-  "GitHubPlatformVerifier.verify": "1124585",
+  "GitHubPlatformVerifier.verify": "1127268",
   "OidcGoogleHonkVerifier.verify": "755087",
   "OidcTelegramHonkVerifier.verify": "755087",
-  "XPlatformVerifier.verify": "1062251"
+  "XPlatformVerifier.verify": "1063659"
 }
