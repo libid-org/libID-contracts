@@ -367,6 +367,17 @@ contract ReferralSplitterV2Test is Test {
         assertEq(before - WALLET.balance, QUOTE + FEE);
     }
 
+    /// @dev A self-referral is one whatever the share comes to.
+    function test_aZeroShareSelfReferralIsASelfReferral() public {
+        vm.prank(OWNER);
+        splitter.setShare(0);
+        _hold(WALLET, "carol");
+        vm.recordLogs();
+        _referredBind("alice", FEE, _referral(_node("carol")));
+        assertEq(uint8(_outcome(vm.getRecordedLogs())), uint8(ReferralSplitterV2.Outcome.SelfReferral));
+        assertEq(treasury.balance, FEE);
+    }
+
     /// @dev The callback follows the write, so referring the handle being bound is a self-referral.
     function test_referringTheHandleBeingBoundIsASelfReferral() public {
         vm.recordLogs();

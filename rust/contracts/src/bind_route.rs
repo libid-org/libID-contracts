@@ -22,7 +22,10 @@ use crate::bindings::{
     },
     circuits::IHonkVerifierErrors::IHonkVerifierErrorsErrors,
     identity::IdentityRegistry::IdentityRegistryErrors,
-    referral::ReferralSplitter::ReferralSplitterErrors,
+    referral::{
+        ReferralSplitter::ReferralSplitterErrors,
+        ReferralSplitterV2::ReferralSplitterV2Errors,
+    },
 };
 
 /// A `bind` revert, decoded by the first error set on the route that
@@ -44,7 +47,7 @@ pub enum BindError {
     NotaryService(NotaryServiceErrors),
     /// `HonkVerifier`.
     HonkVerifier(IHonkVerifierErrorsErrors),
-    /// `ReferralSplitter`, the fee receiver of every `bindWithFeeCall` through it.
+    /// `ReferralSplitter` or `ReferralSplitterV2`, the fee receiver of every `bindWithFeeCall` through it: the first's error set holds every error the second raises on a bind.
     Referral(ReferralSplitterErrors),
     /// A Solidity `Panic(uint256)`, with its code: a failed `assert`, an
     /// overflow, an index out of bounds, in any contract on the route.
@@ -59,7 +62,7 @@ pub(crate) type Declares = fn([u8; 4]) -> bool;
 pub(crate) type Decode = fn(&[u8]) -> Option<BindError>;
 
 /// The route's error sets, in the order `BindError::decode` tries them.
-pub(crate) const ROUTE: [(&str, Declares, Decode); 9] = [
+pub(crate) const ROUTE: [(&str, Declares, Decode); 10] = [
     (
         "IdentityRegistry",
         IdentityRegistryErrors::valid_selector,
@@ -104,6 +107,11 @@ pub(crate) const ROUTE: [(&str, Declares, Decode); 9] = [
         "ReferralSplitter",
         ReferralSplitterErrors::valid_selector,
         |d| ReferralSplitterErrors::abi_decode(d).ok().map(BindError::Referral),
+    ),
+    (
+        "ReferralSplitterV2",
+        ReferralSplitterV2Errors::valid_selector,
+        |_| None,
     ),
 ];
 

@@ -211,7 +211,7 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
             outcome = Outcome.NoReferral;
         } else {
             share = msg.value * _s().shareBps / WHOLE;
-            outcome = share == 0 ? Outcome.Paid : _deliver(binder, referrerPlatformId, referrerNode, share);
+            outcome = _deliver(binder, referrerPlatformId, referrerNode, share);
         }
         emit BindFee(
             referrerNode,
@@ -229,16 +229,21 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
         return IBindFeeReceiver.onBindFee.selector;
     }
 
-    /// @dev Deposits the share unless the binder holds the referrer's node. A
-    ///      reverted deposit loses the share to the treasury and the bind goes on.
+    /// @dev Deposits the share unless the binder holds the referrer's node or the
+    ///      share is zero. A reverted deposit loses the share to the treasury and
+    ///      the bind goes on.
     ///      The deposit gets all the gas left but 1/64, and that 1/64 must pay for
-    ///      the log and the treasury, or the bind reverts.
+    ///      the log and the treasury, or the bind reverts. At the lowest gas limit
+    ///      a bind succeeds at, which a dry run returns, a holder that accepts the
+    ///      share within the gas it got is paid, and one that needs more ends
+    ///      `Refused`.
     function _deliver(address binder, bytes32 referrerPlatformId, bytes32 referrerNode, uint256 share)
         private
         returns (Outcome)
     {
         (address holder,) = REGISTRY.handleBinding(referrerNode);
         if (holder == binder) return Outcome.SelfReferral;
+        if (share == 0) return Outcome.Paid;
 
         try ESCROW.deposit{value: share}(referrerPlatformId, referrerNode, NATIVE_TOKEN, share) {
             return Outcome.Paid;
