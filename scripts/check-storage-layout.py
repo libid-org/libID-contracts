@@ -157,6 +157,12 @@ LAYOUTS = (
     ),
     Layout("factory/LibidFactory.sol", ("LibidFactory",)),
     Layout(
+        "referral/ReferralSplitterV2.sol",
+        ("ReferralSplitterV2",),
+        "ReferralSplitterV2.ReferralSplitterStorage",
+        "REFERRAL_SPLITTER_STORAGE",
+    ),
+    Layout(
         "identity/IdentityRegistry.sol",
         ("IdentityRegistry",),
         "IdentityRegistry.IdentityRegistryStorage",
