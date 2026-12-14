@@ -1264,6 +1264,51 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         this.run{value: quote}(s);
     }
 
+    string constant RESPONSE_FRAMING = "contracts/ceremony/test/fixtures/response-framing.json";
+
+    /// @dev The hand-written responses the clients' readers also run, each
+    ///      answered as listed. A nested id revealed beside a committed
+    ///      top-level one is accepted: the anchor count sees revealed bytes
+    ///      only, and ASM-PROV-06's pinned request line, which asks for no
+    ///      expansion, is what keeps a nested id out of the response.
+    function test_answersEachHandWrittenResponseAsListed() public {
+        string memory json = vm.readFile(RESPONSE_FRAMING);
+        for (uint256 i = 0; vm.keyExistsJson(json, string.concat(".cases[", vm.toString(i), "]")); ++i) {
+            string memory case_ = string.concat(".cases[", vm.toString(i), "]");
+            string[] memory segments = vm.parseJsonStringArray(json, string.concat(case_, ".segments"));
+            string memory expected = vm.parseJsonString(json, string.concat(case_, ".verifier"));
+            TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
+            s.identitySession = _identityReceiving(_fromSegments(segments));
+            if (keccak256(bytes(expected)) == keccak256("accept")) {
+                assertEq(
+                    this.run{value: quote}(s).handleNode,
+                    HANDLE_NODE,
+                    vm.parseJsonString(json, string.concat(case_, ".name"))
+                );
+            } else {
+                vm.expectPartialRevert(bytes4(keccak256(bytes(string.concat(expected, "()")))));
+                this.run{value: quote}(s);
+            }
+        }
+    }
+
+    /// A received direction from a fixture's segments: `R:` revealed, `I:` the
+    /// id, `H:` the handle, `C:` any other committed range.
+    function _fromSegments(string[] memory segments) private pure returns (AttestationBuilder.Direction memory d) {
+        for (uint256 i = 0; i < segments.length; ++i) {
+            bytes memory segment = bytes(segments[i]);
+            bytes memory text = new bytes(segment.length - 2);
+            for (uint256 k = 0; k < text.length; ++k) {
+                text[k] = segment[k + 2];
+            }
+            bytes1 kind = segment[0];
+            if (kind == "R") d.reveal(text);
+            else if (kind == "I") d.commit(text, ID_COMMITMENT);
+            else if (kind == "H") d.commit(text, HANDLE_COMMITMENT);
+            else d.commit(text, OTHER);
+        }
+    }
+
     // ─── The token response covers every byte ───────────────────────
 
     /// @dev Every token response byte outside the anchors must be committed.
