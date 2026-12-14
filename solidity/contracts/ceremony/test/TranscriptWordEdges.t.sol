@@ -493,7 +493,7 @@ contract TranscriptWordEdgesTest is Test {
     {
         bytes memory prefix = r.oneOf(Gen.list('"access_token":"', '"access_token" : "', ' "access_token":\n"'));
         bytes memory head =
-            bytes.concat("HTTP/1.1 200 OK\r\n\r\n{", r.chance(80) ? bytes("") : bytes('"access_token":"D",'));
+            bytes.concat(r.status(), "\r\n\r\n{", r.chance(80) ? bytes("") : bytes('"access_token":"D",'));
         bytes memory pad = bytes.concat('"pad":"', Edge.repeat("p", r.near(70)), '",');
         bytes memory t = bytes.concat(head, pad, prefix, "gho_BEARER", '","token_type":"bearer"}');
         uint256 b = head.length + pad.length + prefix.length;
@@ -505,7 +505,7 @@ contract TranscriptWordEdgesTest is Test {
         uint8[] memory kinds = new uint8[](6);
         (kinds[0], kinds[1], kinds[2], kinds[3], kinds[4]) =
         (Gen.COMMIT, Gen.REVEAL, Gen.COMMIT, Gen.REVEAL, Gen.COMMIT);
-        block_ = Gen.layout(t, cuts, kinds);
+        block_ = r.revealHead(t, Gen.layout(t, cuts, kinds));
         // Casting to uint32 is safe: a generated response is a few hundred bytes.
         // forge-lint: disable-next-line(unsafe-typecast)
         length = uint32(t.length);
@@ -532,7 +532,7 @@ contract TranscriptWordEdgesTest is Test {
         bytes memory sep = idFirst && integerId ? bytes("") : r.oneOf(Gen.list(",", ", ", ",\n  "));
         bytes memory tail = !idFirst && integerId ? bytes("}") : bytes.concat(ws, "}}");
         (block_, length) = r.members(
-            'HTTP/1.1 200 OK\r\n\r\n{"data":{',
+            bytes.concat(r.status(), '\r\n\r\n{"data":{'),
             "",
             idFirst ? id : handle,
             sep,

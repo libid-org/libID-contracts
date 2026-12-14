@@ -36,6 +36,9 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
     bytes32 private constant LENGTH_HEADER = keccak256("content-length");
     bytes32 private constant AUTHORIZATION = keccak256("authorization");
 
+    /// @dev What follows a profile's method and path on the request line.
+    bytes private constant REQUEST_LINE_END = "HTTP/1.1\r\n";
+
     /// @dev What frames the committed bearer in the token response, telling it
     ///      apart from other hidden values such as `refresh_token`
     ///      (REQ-PLAT-57, REQ-PLAT-58).
@@ -196,9 +199,11 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
         // Tiled, so every byte outside the anchors is committed.
         CeremonyAttestation.requireExactCoverage(data.received, data.recvTranscriptLength);
 
-        // The response commits other bytes too, so the framing identifies the bearer.
-        CeremonyAttestation.RangeCommitment memory bearer =
-            CeremonyAttestation.requireFramedCommitment(data.received, ACCESS_TOKEN_PREFIX, ACCESS_TOKEN_SUFFIX);
+        // The response commits other bytes too, so the framing identifies the
+        // bearer, read in the body of a 200 answer (REQ-COMMON-19G).
+        CeremonyAttestation.RangeCommitment memory bearer = CeremonyAttestation.requireFramedCommitment(
+            CeremonyAttestation.responseBody(data.received), ACCESS_TOKEN_PREFIX, ACCESS_TOKEN_SUFFIX
+        );
         tokenCommitment = bearer.commitment;
     }
 
@@ -254,8 +259,10 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
         CeremonyAttestation.requireExactCoverage(data.received, data.recvTranscriptLength);
         (string memory idField, bool idIsInteger, string memory handleField) =
             CeremonyProfile.identityFields(_platform());
-        // Joined and normalized once; both reads count their prefix in it.
-        CeremonyAttestation.Framing memory f = CeremonyAttestation.framing(data.received);
+        // The body of a 200 answer (REQ-COMMON-19G), joined and normalized
+        // once; both reads count their prefix in it.
+        CeremonyAttestation.Framing memory f =
+            CeremonyAttestation.framing(CeremonyAttestation.responseBody(data.received));
         id = idIsInteger
             ? CeremonyAttestation.requireFramedInteger(f, abi.encodePacked('"', idField, '":')).commitment
             : CeremonyAttestation.requireFramedCommitment(f, abi.encodePacked('"', idField, '":"'), '"').commitment;
@@ -528,11 +535,13 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
         body = _slice(whole, at, whole.length);
     }
 
-    /// @dev Range 0 begins the transcript and starts with `line`.
+    /// @dev Range 0 begins the transcript and starts with `line`, the
+    ///      profile's method and path, then `HTTP/1.1` and the CRLF ending the
+    ///      line, so no byte extends the target or the version.
     function _requireRequestLine(CeremonyAttestation.DirectionBlock memory sent, bytes memory line) private pure {
         if (sent.revealed.length == 0) revert RequestLineNotAtOrigin(type(uint32).max);
         if (sent.revealed[0].start != 0) revert RequestLineNotAtOrigin(sent.revealed[0].start);
-        if (!_startsWith(sent.revealed[0].value, line)) revert WrongRequestLine();
+        if (!_startsWith(sent.revealed[0].value, bytes.concat(line, REQUEST_LINE_END))) revert WrongRequestLine();
     }
 
     function _startsWith(bytes memory data, bytes memory prefix) internal pure returns (bool) {

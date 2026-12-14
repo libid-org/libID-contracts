@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 
+import {AttestationBuilder} from "./AttestationBuilder.sol";
 import {CeremonyAttestation} from "../CeremonyAttestation.sol";
 import {CeremonyAuthorization} from "../CeremonyAuthorization.sol";
 import {CeremonyFields} from "../CeremonyFields.sol";
@@ -126,7 +127,7 @@ contract LiveHelpers {
         bytes memory prefix,
         bytes memory suffix
     ) external pure returns (CeremonyAttestation.RangeCommitment memory) {
-        return CeremonyAttestation.requireFramedCommitment(block_, prefix, suffix);
+        return CeremonyAttestation.requireFramedCommitment(CeremonyAttestation.responseBody(block_), prefix, suffix);
     }
 
     function requireFramedInteger(CeremonyAttestation.DirectionBlock memory block_, bytes memory prefix)
@@ -134,7 +135,9 @@ contract LiveHelpers {
         pure
         returns (CeremonyAttestation.RangeCommitment memory)
     {
-        return CeremonyAttestation.requireFramedInteger(CeremonyAttestation.framing(block_), prefix);
+        return CeremonyAttestation.requireFramedInteger(
+            CeremonyAttestation.framing(CeremonyAttestation.responseBody(block_)), prefix
+        );
     }
 
     function normalizeJsonBytes(bytes memory data) external pure returns (bytes memory) {
@@ -301,6 +304,97 @@ library Gen {
         out = new bytes(to - from);
         for (uint256 i = 0; i < out.length; ++i) {
             out[i] = data[from + i];
+        }
+    }
+
+    // ─── Response heads ─────────────────────────────────────────────
+
+    /// @dev A status line: mostly a 200, sometimes another code, another
+    ///      version, or an interim response before the 200.
+    function status(Rng memory r) internal pure returns (bytes memory) {
+        if (chance(r, 92)) return "HTTP/1.1 200 OK";
+        return
+            oneOf(r, list("HTTP/1.1 404 Not Found", "HTTP/1.0 200 OK", "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK"));
+    }
+
+    /// @dev `block_` over response `t` as the clients lay it out: the first
+    ///      13 bytes and the first head boundary revealed, each sometimes left
+    ///      as it was.
+    function revealHead(Rng memory r, bytes memory t, CeremonyAttestation.DirectionBlock memory block_)
+        internal
+        pure
+        returns (CeremonyAttestation.DirectionBlock memory)
+    {
+        if (t.length >= 13 && !chance(r, 3)) block_ = revealSpan(t, block_, 0, 13);
+        for (uint256 at = 0; at + 4 <= t.length; ++at) {
+            if (t[at] == "\r" && t[at + 1] == "\n" && t[at + 2] == "\r" && t[at + 3] == "\n") {
+                if (!chance(r, 3)) block_ = revealSpan(t, block_, at, at + 4);
+                break;
+            }
+        }
+        return block_;
+    }
+
+    /// @dev `block_` over `t` with the committed bytes of `[from, to)` revealed
+    ///      as ranges of their own; every other range and gap stays as it was.
+    function revealSpan(bytes memory t, CeremonyAttestation.DirectionBlock memory block_, uint256 from, uint256 to)
+        internal
+        pure
+        returns (CeremonyAttestation.DirectionBlock memory out)
+    {
+        CeremonyAttestation.RangeCommitment[] memory commitments = block_.commitments;
+        uint256 cut;
+        for (uint256 i = 0; i < commitments.length; ++i) {
+            if (commitments[i].start < to && from < commitments[i].end) ++cut;
+        }
+        out.commitments = new CeremonyAttestation.RangeCommitment[](commitments.length + cut);
+        out.revealed = new CeremonyAttestation.RevealedRange[](block_.revealed.length + cut);
+        uint256 kept;
+        uint256 shown;
+        for (uint256 i = 0; i < block_.revealed.length; ++i) {
+            out.revealed[shown++] = block_.revealed[i];
+        }
+        for (uint256 i = 0; i < commitments.length; ++i) {
+            CeremonyAttestation.RangeCommitment memory c = commitments[i];
+            if (!(c.start < to && from < c.end)) {
+                out.commitments[kept++] = c;
+                continue;
+            }
+            // Casting to uint32 is safe: generated transcripts stay far below 2**32 bytes.
+            // forge-lint: disable-next-line(unsafe-typecast)
+            (uint32 a, uint32 b) = (uint32(from > c.start ? from : c.start), uint32(to < c.end ? to : c.end));
+            if (c.start < a) out.commitments[kept++] = _committed(t, c.start, a);
+            out.revealed[shown++] = CeremonyAttestation.RevealedRange({start: a, end: b, value: _slice(t, a, b)});
+            if (b < c.end) out.commitments[kept++] = _committed(t, b, c.end);
+        }
+        CeremonyAttestation.RevealedRange[] memory revealed = out.revealed;
+        CeremonyAttestation.RangeCommitment[] memory committed = out.commitments;
+        assembly ("memory-safe") {
+            mstore(revealed, shown)
+            mstore(committed, kept)
+        }
+        _sortRevealed(revealed);
+    }
+
+    function _committed(bytes memory t, uint32 start, uint32 end)
+        private
+        pure
+        returns (CeremonyAttestation.RangeCommitment memory)
+    {
+        return CeremonyAttestation.RangeCommitment({
+            start: start, end: end, commitment: keccak256(abi.encode(start, end, _slice(t, start, end)))
+        });
+    }
+
+    function _sortRevealed(CeremonyAttestation.RevealedRange[] memory ranges) private pure {
+        for (uint256 i = 1; i < ranges.length; ++i) {
+            CeremonyAttestation.RevealedRange memory v = ranges[i];
+            uint256 j = i;
+            while (j > 0 && ranges[j - 1].start > v.start) {
+                ranges[j] = ranges[j - 1];
+                --j;
+            }
+            ranges[j] = v;
         }
     }
 
@@ -632,7 +726,7 @@ library Gen {
     ///      whitespace in the delimiter, a second revealed delimiter, a hidden quote or a gap.
     function tokenResponse(Rng memory r) internal pure returns (CeremonyAttestation.DirectionBlock memory, uint32) {
         bytes memory prefix = oneOf(r, list('"access_token":"', '"access_token" : "', '"access_token":\n"'));
-        bytes memory head = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{";
+        bytes memory head = bytes.concat(status(r), "\r\ncontent-type: application/json\r\n\r\n{");
         bytes memory decoy = chance(r, 10) ? bytes('"refresh_token":"R","access_token":"D",') : bytes("");
         bytes memory bearer = "gho_BEARER0123";
         bytes memory tail = chance(r, 90) ? bytes('","token_type":"bearer"}') : oneOf(r, list('"}', ' ","scope":""}'));
@@ -649,7 +743,7 @@ library Gen {
             kinds6(COMMIT, decoyKind, REVEAL, COMMIT, REVEAL, COMMIT),
             chance(r, 20) ? 2 : 0
         );
-        return (block_, length(r, t));
+        return (revealHead(r, t, block_), length(r, t));
     }
 
     // ─── Identity request ───────────────────────────────────────────
@@ -752,7 +846,7 @@ library Gen {
         bytes memory tail = !idFirst && integerId ? bytes("}") : bytes.concat(ws, "}}");
         return members(
             r,
-            'HTTP/1.1 200 OK\r\n\r\n{"data":{',
+            bytes.concat(status(r), '\r\n\r\n{"data":{'),
             decoy,
             idFirst ? id : handle,
             sep,
@@ -822,7 +916,7 @@ library Gen {
         segmentKinds[7] = COMMIT;
         segmentKinds[8] = REVEAL;
         segmentKinds[9] = COMMIT;
-        return (split(r, t, bounds, segmentKinds, extra), length(r, t));
+        return (revealHead(r, t, split(r, t, bounds, segmentKinds, extra)), length(r, t));
     }
 }
 
@@ -1267,16 +1361,17 @@ contract TranscriptEquivalenceTest is Test {
         string memory json = vm.readFile(path);
         _realRequests(path, live_, ref_);
         CeremonyAttestation.AttestedData memory identity =
-            this.decode(vm.parseJsonBytes(json, ".identity.attested_data"));
+            this.decode(AttestationBuilder.fixtureSession(json, ".identity").attestedData);
         assertTrue(_same(live_, ref_, abi.encodeCall(XTranscripts.identityTranscript, (identity))));
     }
 
     /// @dev Both implementations accept the token session and identity request and return the same.
     function _realRequests(string memory path, address live_, address ref_) private view {
         string memory json = vm.readFile(path);
-        CeremonyAttestation.AttestedData memory token = this.decode(vm.parseJsonBytes(json, ".token.attested_data"));
+        CeremonyAttestation.AttestedData memory token =
+            this.decode(AttestationBuilder.fixtureSession(json, ".token").attestedData);
         CeremonyAttestation.AttestedData memory identity =
-            this.decode(vm.parseJsonBytes(json, ".identity.attested_data"));
+            this.decode(AttestationBuilder.fixtureSession(json, ".identity").attestedData);
         bytes32 digest = vm.parseJsonBytes32(json, ".authorization_digest");
         bytes32 nonce = vm.parseJsonBytes32(json, ".authorization_nonce");
         assertTrue(

@@ -21,8 +21,8 @@ contract PayloadEncodingTest is Test {
         p.operationDomain = vm.parseJsonBytes32(session, ".operation_domain");
         p.authorizationNonce = vm.parseJsonBytes32(session, ".authorization_nonce");
         p.transactionData = vm.parseJsonBytes(session, ".transaction_data");
-        p.tokenSession = AttestationBuilder.fixtureSession(session, ".token");
-        p.identitySession = AttestationBuilder.fixtureSession(session, ".identity");
+        p.tokenSession = AttestationBuilder.capturedSession(session, ".token");
+        p.identitySession = AttestationBuilder.capturedSession(session, ".identity");
         p.idNode = vm.parseJsonBytes32(extra, ".id_node");
         p.handleNode = vm.parseJsonBytes32(extra, ".handle_node");
         p.proof = vm.parseJsonBytes(vm.readFile(PROOF), ".proof");
