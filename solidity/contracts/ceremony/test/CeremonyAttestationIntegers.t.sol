@@ -79,6 +79,23 @@ contract CeremonyAttestationIntegersTest is Test {
         assertEq(keccak256(_encoded(a)), keccak256(record));
     }
 
+    /// A record cut inside its closing count is truncated: the integer read
+    /// refuses a field that ends past the record, whatever calldata follows.
+    function test_refusesARecordCutInsideAnInteger() public {
+        AttestationBuilder.Direction memory sent = _spans(0, 1, 1);
+        AttestationBuilder.Direction memory recv;
+        recv.revealed = new AttestationBuilder.Range[](0);
+        recv.commitments = new AttestationBuilder.Commitment[](0);
+        bytes memory record = AttestationBuilder.encode(bytes32(0), 0, sent, recv);
+
+        bytes memory cut = new bytes(record.length - 1);
+        for (uint256 i = 0; i < cut.length; ++i) {
+            cut[i] = record[i];
+        }
+        vm.expectRevert(CeremonyAttestation.Truncated.selector);
+        this.decode(cut);
+    }
+
     /// Both directions of both records of each real session decode to fields
     /// that encode back to the signed bytes.
     function test_realSessionsEncodeBackToTheirBytes() public view {
