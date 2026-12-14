@@ -568,8 +568,10 @@ library CeremonyAttestation {
     /// @dev Big-endian read of `width` bytes, `width <= 32`.
     function _uint(bytes calldata data, uint256 at, uint256 width) private pure returns (uint256 out) {
         if (at + width > data.length) revert Truncated();
-        for (uint256 i = 0; i < width; ++i) {
-            out = (out << 8) | uint8(data[at + i]);
+        // One word from `at`; the shift drops the bytes past `width`, which
+        // may lie past `data` in the calldata.
+        assembly ("memory-safe") {
+            out := shr(sub(256, mul(8, width)), calldataload(add(data.offset, at)))
         }
     }
 
