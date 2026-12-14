@@ -64,6 +64,7 @@ pub const COVERED: &[(&str, &str)] = &[
     ("HandleEscrow", "HandleEscrow"),
     // referral
     ("ReferralSplitter", "ReferralSplitter"),
+    ("ReferralSplitterV2", "ReferralSplitterV2"),
     // factory
     ("LibidFactory", "LibidFactory"),
     ("WTIA9", "WTIA9"),
