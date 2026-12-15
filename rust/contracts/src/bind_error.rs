@@ -90,7 +90,10 @@ mod tests {
             self,
             IdentityRegistryErrors,
         },
-        referral::ReferralSplitter::ReferralSplitterErrors,
+        referral::{
+            ReferralSplitter::ReferralSplitterErrors,
+            ReferralSplitterV2::ReferralSplitterV2Errors,
+        },
     };
 
     /// Revert data built from the signature, independent of the bindings.
@@ -259,6 +262,33 @@ mod tests {
                 "{}",
                 TelegramPlatformVerifierErrors::signature_by_selector(*selector)
                     .unwrap_or("?")
+            );
+        }
+    }
+
+    /// The ReferralSplitterV2 hop decodes nothing, which holds only while
+    /// ReferralSplitter's set declares every error V2 raises on a bind. The
+    /// rest come from the owner's calls and upgrades, never from a bind.
+    #[test]
+    fn the_first_splitter_declares_every_bind_error_of_the_second() {
+        const OWNER_ONLY: [&str; 9] = [
+            "FeeNotAboveWaived(uint256)",
+            "InvalidInitialization()",
+            "NotInitializing()",
+            "UUPSUnauthorizedCallContext()",
+            "UUPSUnsupportedProxiableUUID(bytes32)",
+            "ERC1967InvalidImplementation(address)",
+            "ERC1967NonPayable()",
+            "AddressEmptyCode(address)",
+            "FailedCall()",
+        ];
+        for selector in ReferralSplitterV2Errors::SELECTORS {
+            let signature =
+                ReferralSplitterV2Errors::signature_by_selector(*selector).unwrap_or("?");
+            assert!(
+                ReferralSplitterErrors::valid_selector(*selector)
+                    || OWNER_ONLY.contains(&signature),
+                "{signature}"
             );
         }
     }
