@@ -4,7 +4,7 @@ Smart contracts for libID, laid out per chain. `solidity/` is a self-contained
 Foundry project holding the EVM contracts: the ceremony verification path
 (Notary Service, Proof Verifier, Platform Verifiers, and the Google JWT root
 list the Google verifier reads), the identity registry, the handle escrow, the
-referral splitter, the ENS resolver and the deterministic deployment factory.
+referral splitters, the ENS resolver and the deterministic deployment factory.
 `rust/` and `ts/` hold the bindings and the off-chain identity helpers.
 
 ## Layout
