@@ -268,7 +268,9 @@ mod tests {
 
     /// The ReferralSplitterV2 hop decodes nothing, which holds only while
     /// ReferralSplitter's set declares every error V2 raises on a bind. The
-    /// rest come from the owner's calls and upgrades, never from a bind.
+    /// listed rest come from the owner's calls and upgrades: an error
+    /// `onBindFee` can raise never goes on the list. Each listed one is V2's
+    /// alone, so the list stays exact.
     #[test]
     fn the_first_splitter_declares_every_bind_error_of_the_second() {
         const OWNER_ONLY: [&str; 9] = [
@@ -288,6 +290,16 @@ mod tests {
             assert!(
                 ReferralSplitterErrors::valid_selector(*selector)
                     || OWNER_ONLY.contains(&signature),
+                "{signature}"
+            );
+        }
+        for signature in OWNER_ONLY {
+            assert!(
+                ReferralSplitterV2Errors::SELECTORS.iter().any(|selector| {
+                    ReferralSplitterV2Errors::signature_by_selector(*selector)
+                        == Some(signature)
+                        && !ReferralSplitterErrors::valid_selector(*selector)
+                }),
                 "{signature}"
             );
         }
