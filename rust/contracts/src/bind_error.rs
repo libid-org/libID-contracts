@@ -274,7 +274,7 @@ mod tests {
     /// list stays exact.
     #[test]
     fn the_first_splitter_declares_every_bind_error_of_the_second() {
-        const OWNER_ONLY: [&str; 9] = [
+        const NOT_ON_A_BIND: [&str; 9] = [
             "FeeNotAboveWaived(uint256)",
             "InvalidInitialization()",
             "NotInitializing()",
@@ -290,11 +290,11 @@ mod tests {
                 ReferralSplitterV2Errors::signature_by_selector(*selector).unwrap_or("?");
             assert!(
                 ReferralSplitterErrors::valid_selector(*selector)
-                    || OWNER_ONLY.contains(&signature),
+                    || NOT_ON_A_BIND.contains(&signature),
                 "{signature}"
             );
         }
-        for signature in OWNER_ONLY {
+        for signature in NOT_ON_A_BIND {
             assert!(
                 ReferralSplitterV2Errors::SELECTORS.iter().any(|selector| {
                     ReferralSplitterV2Errors::signature_by_selector(*selector)
