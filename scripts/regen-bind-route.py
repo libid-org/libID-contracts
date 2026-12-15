@@ -127,7 +127,7 @@ def rust() -> str:
         "pub(crate) type Declares = fn([u8; 4]) -> bool;",
         "",
         "/// Revert data as one error set's error, if that set declares it; `None` for a",
-        "/// set whose every error an earlier set on the route declares.",
+        "/// set whose every error raised on a bind an earlier set on the route declares.",
         "pub(crate) type Decode = fn(&[u8]) -> Option<BindError>;",
         "",
         "/// The route's error sets, in the order `BindError::decode` tries them.",
