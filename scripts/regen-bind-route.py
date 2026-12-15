@@ -32,7 +32,7 @@ class Hop:
     """The artifact: `solidity/out/<contract>.sol/<contract>.json`."""
     variant: str | None
     """The `BindError` variant its errors decode into, or None when an earlier
-    hop declares every one of them, so none would reach it."""
+    hop declares every one it raises on a bind, so none would reach it."""
     label: str
     """What `BindError::contracts` names it."""
     module: str
