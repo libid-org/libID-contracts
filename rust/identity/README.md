@@ -28,8 +28,8 @@ outputs and `IdentityRegistry` and `HandleEscrow` key by, and
 hashes, checking no byte. `platforms::platform(key)` finds a platform by its
 key, or `None`:
 
-```toml
-libid-identity = { version = "0.17", features = ["node"] }
+```sh
+cargo add libid-identity --features node
 ```
 
 ```rust
