@@ -19,7 +19,8 @@ use crate::bind_route::ROUTE;
 impl BindError {
     /// The error `revert_data` encodes, or `None` when no contract on the
     /// route declares its selector, its fields do not decode, or only a hop
-    /// that decodes nothing declares it: none of those is raised on a bind.
+    /// that decodes nothing declares it, which holds for errors never raised
+    /// on a bind.
     pub fn decode(revert_data: &[u8]) -> Option<Self> {
         ROUTE
             .iter()
