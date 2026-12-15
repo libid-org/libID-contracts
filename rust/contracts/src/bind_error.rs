@@ -267,10 +267,10 @@ mod tests {
     }
 
     /// The ReferralSplitterV2 hop decodes nothing, which holds only while
-    /// ReferralSplitter's set declares every error V2 raises on a bind. The
-    /// listed rest come from the owner's calls and upgrades: an error
-    /// `onBindFee` can raise never goes on the list. Each listed one is V2's
-    /// alone, so the list stays exact.
+    /// ReferralSplitter's set declares every error V2 raises on a bind. None
+    /// of the listed rest is raised on a bind, so an error `onBindFee` can
+    /// raise never goes on the list. Each listed one is V2's alone, so the
+    /// list stays exact.
     #[test]
     fn the_first_splitter_declares_every_bind_error_of_the_second() {
         const OWNER_ONLY: [&str; 9] = [
