@@ -4,7 +4,7 @@ Smart contracts for libID, laid out per chain. `solidity/` is a self-contained
 Foundry project holding the EVM contracts: the ceremony verification path
 (Notary Service, Proof Verifier, Platform Verifiers, and the Google JWT root
 list the Google verifier reads), the identity registry, the handle escrow, the
-referral splitter, the ENS resolver and the deterministic deployment factory.
+referral splitters, the ENS resolver and the deterministic deployment factory.
 `rust/` and `ts/` hold the bindings and the off-chain identity helpers.
 
 ## Layout
@@ -21,8 +21,9 @@ solidity/            # Foundry project root
     handles/         # HandleNode: the A-Z fold and the node hash
     identity/        # IdentityRegistry
     escrow/          # HandleEscrow: value sent to a handle before it is proved
-    referral/        # ReferralSplitter: the bind fee it sets, split between
-                     # a referrer's handle and the treasury
+    referral/        # ReferralSplitter and the upgradeable ReferralSplitterV2:
+                     # the bind fee each sets, split between a referrer's
+                     # handle and the treasury
     ens/             # HandleResolver
     factory/         # LibidFactory: deterministic CREATE3 deployment
     WTIA9.sol        # wrapped TIA
@@ -154,19 +155,25 @@ git commit -sam "chore: release v0.2.0"
 gh release create v0.2.0 --title "v0.2.0" --generate-notes
 ```
 
-Publishing the release triggers CI's release jobs:
+Publishing the release triggers CI's release jobs. The publish dry-run job
+builds the release without a registry token: it vendors the artifacts, packages
+the three crates and the npm tarball, and uploads them for the jobs below.
 
 1. `verify-tag`: the tag must equal the version in every manifest. The
    `versions` job checks the manifests agree on every PR.
 2. `publish-crates`: after the Solidity, Rust, Generated tables and publish
-   dry-run jobs pass, `cargo publish` of `libid-identity`, `libid-profiles`
-   and `libid-contracts` with `CARGO_REGISTRY_TOKEN`. A crate already on
-   crates.io at this version is skipped, so a re-run finishes a partial
-   release.
-3. `publish-npm`: after `publish-crates`, builds and publishes
-   `@libid/contracts` with provenance, authenticated by npm OIDC trusted
-   publishing. A prerelease publishes under its first prerelease identifier
-   as the dist-tag (`1.2.0-rc.1` → `rc`); a plain version under `latest`.
+   dry-run jobs pass, `cargo publish --no-verify` of `libid-identity`,
+   `libid-profiles` and `libid-contracts`, in that order, authenticated by
+   crates.io Trusted Publishing: the job runs in the `crates-io` environment
+   and trades its GitHub OIDC token for a short-lived crates.io token. Before
+   the token, each crate packaged from the checkout must equal the dry-run
+   job's. A version already on crates.io is skipped when its bytes are equal,
+   so a re-run finishes a partial release, and refused when they differ.
+3. `publish-npm`: after `publish-crates`, publishes the dry-run job's
+   `@libid/contracts` tarball with provenance, authenticated by npm OIDC
+   trusted publishing. A prerelease publishes under its first prerelease
+   identifier as the dist-tag (`1.2.0-rc.1` → `rc`); a plain version under
+   `latest`.
 
 ## License
 

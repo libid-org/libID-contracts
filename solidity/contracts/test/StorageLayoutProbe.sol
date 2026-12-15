@@ -8,6 +8,7 @@ import {OidcPlatformVerifierBase} from "../ceremony/OidcPlatformVerifierBase.sol
 import {PlatformVerifierBase} from "../ceremony/PlatformVerifierBase.sol";
 import {HandleEscrow} from "../escrow/HandleEscrow.sol";
 import {IdentityRegistry} from "../identity/IdentityRegistry.sol";
+import {ReferralSplitterV2} from "../referral/ReferralSplitterV2.sol";
 import {WalletFactory} from "../wallet/WalletFactory.sol";
 import {WalletRegistry} from "../wallet/WalletRegistry.sol";
 import {WalletStorage} from "../wallet/WalletStorage.sol";
@@ -29,6 +30,7 @@ contract StorageLayoutProbe {
     OidcPlatformVerifierBase.OidcStorage internal oidcPlatformVerifier;
     HandleEscrow.HandleEscrowStorage internal handleEscrow;
     IdentityRegistry.IdentityRegistryStorage internal identityRegistry;
+    ReferralSplitterV2.ReferralSplitterStorage internal referralSplitter;
     WalletStorage.WalletState internal webWallet;
     WalletFactory.WalletFactoryStorage internal walletFactory;
     WalletRegistry.WalletRegistryStorage internal walletRegistry;

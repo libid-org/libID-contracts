@@ -32,7 +32,7 @@ class Hop:
     """The artifact: `solidity/out/<contract>.sol/<contract>.json`."""
     variant: str | None
     """The `BindError` variant its errors decode into, or None when an earlier
-    hop declares every one of them, so none would reach it."""
+    hop declares every one it raises on the route, so none would reach it."""
     label: str
     """What `BindError::contracts` names it."""
     module: str
@@ -103,8 +103,11 @@ ROUTES = (
                 "Referral",
                 "ReferralSplitter",
                 "referral",
-                "`ReferralSplitter`, the fee receiver of every `bindWithFeeCall` through it.",
+                "`ReferralSplitter` or `ReferralSplitterV2`, the fee receiver of every "
+                "`bindWithFeeCall` through it: the first's error set holds every error the "
+                "second raises on a bind.",
             ),
+            Hop("ReferralSplitterV2", None, "ReferralSplitterV2", "referral"),
         ),
         "HandleNotProved(bytes32,bytes32)",
     ),
@@ -169,7 +172,7 @@ def rust() -> str:
         "pub(crate) type Declares = fn([u8; 4]) -> bool;",
         "",
         "/// Revert data as one error set's error, if that set declares it; `None` for a",
-        "/// set whose every error an earlier set on the route declares.",
+        "/// set whose every error raised on the route an earlier set on it declares.",
         "pub(crate) type Decode<E> = fn(&[u8]) -> Option<E>;",
     ]
     for route in ROUTES:

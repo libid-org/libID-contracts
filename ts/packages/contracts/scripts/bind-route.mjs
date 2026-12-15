@@ -15,6 +15,7 @@ export const bindRoute = [
   ['NotaryService.sol', 'NotaryService'],
   ['IHonkVerifierErrors.sol', 'IHonkVerifierErrors'],
   ['ReferralSplitter.sol', 'ReferralSplitter'],
+  ['ReferralSplitterV2.sol', 'ReferralSplitterV2'],
 ]
 
 /**

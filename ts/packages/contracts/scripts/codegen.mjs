@@ -40,6 +40,11 @@ const contracts = [
     name: 'ReferralSplitter',
     exportName: 'referralSplitterAbi',
   },
+  {
+    file: 'ReferralSplitterV2.sol',
+    name: 'ReferralSplitterV2',
+    exportName: 'referralSplitterV2Abi',
+  },
   { file: 'NotaryService.sol', name: 'NotaryService', exportName: 'notaryServiceAbi' },
   {
     file: 'CeremonyProofVerifier.sol',

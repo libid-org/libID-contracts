@@ -59,6 +59,7 @@ ARTIFACTS=(
     "HandleEscrow:HandleEscrow"
     # referral
     "ReferralSplitter:ReferralSplitter"
+    "ReferralSplitterV2:ReferralSplitterV2"
     # factory
     "LibidFactory:LibidFactory"
     "WTIA9:WTIA9"
@@ -100,6 +101,7 @@ ABIS=(
     "HandleResolver:HandleResolver"
     "HandleEscrow:HandleEscrow"
     "ReferralSplitter:ReferralSplitter"
+    "ReferralSplitterV2:ReferralSplitterV2"
     "LibidFactory:LibidFactory"
     "ERC1967Proxy:ERC1967Proxy"
     "UUPSUpgradeable:UUPSUpgradeable"

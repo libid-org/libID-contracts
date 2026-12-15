@@ -23,7 +23,10 @@ use crate::bindings::{
     },
     circuits::IHonkVerifierErrors::IHonkVerifierErrorsErrors,
     identity::IdentityRegistry::IdentityRegistryErrors,
-    referral::ReferralSplitter::ReferralSplitterErrors,
+    referral::{
+        ReferralSplitter::ReferralSplitterErrors,
+        ReferralSplitterV2::ReferralSplitterV2Errors,
+    },
     wallet::{
         IWebWallet::IWebWalletErrors,
         WalletFactory::WalletFactoryErrors,
@@ -36,7 +39,7 @@ use crate::bindings::{
 pub(crate) type Declares = fn([u8; 4]) -> bool;
 
 /// Revert data as one error set's error, if that set declares it; `None` for a
-/// set whose every error an earlier set on the route declares.
+/// set whose every error raised on the route an earlier set on it declares.
 pub(crate) type Decode<E> = fn(&[u8]) -> Option<E>;
 
 /// A revert of a `bind`,
@@ -59,7 +62,7 @@ pub enum BindError {
     NotaryService(NotaryServiceErrors),
     /// `HonkVerifier`.
     HonkVerifier(IHonkVerifierErrorsErrors),
-    /// `ReferralSplitter`, the fee receiver of every `bindWithFeeCall` through it.
+    /// `ReferralSplitter` or `ReferralSplitterV2`, the fee receiver of every `bindWithFeeCall` through it: the first's error set holds every error the second raises on a bind.
     Referral(ReferralSplitterErrors),
     /// A Solidity `Panic(uint256)`, with its code: a failed `assert`, an
     /// overflow, an index out of bounds, in any contract on the route.
@@ -67,7 +70,7 @@ pub enum BindError {
 }
 
 /// The route's error sets, in the order `BindError::decode` tries them.
-pub(crate) const ROUTE: [(&str, Declares, Decode<BindError>); 9] = [
+pub(crate) const ROUTE: [(&str, Declares, Decode<BindError>); 10] = [
     (
         "IdentityRegistry",
         IdentityRegistryErrors::valid_selector,
@@ -112,6 +115,11 @@ pub(crate) const ROUTE: [(&str, Declares, Decode<BindError>); 9] = [
         "ReferralSplitter",
         ReferralSplitterErrors::valid_selector,
         |d| ReferralSplitterErrors::abi_decode(d).ok().map(BindError::Referral),
+    ),
+    (
+        "ReferralSplitterV2",
+        ReferralSplitterV2Errors::valid_selector,
+        |_| None,
     ),
 ];
 
