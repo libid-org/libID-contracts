@@ -1604,3 +1604,180 @@ async fn refers_a_bind_at_the_estimated_gas() {
         U256::ZERO
     );
 }
+
+/// A referred bind through the upgradeable splitter at its waived fee of one
+/// wei: the bind goes through, `BindFee` names the referrer with no share, the
+/// escrow books nothing and the treasury takes the wei.
+#[cfg(feature = "testing")]
+#[tokio::test]
+async fn waives_a_referred_bind_through_the_upgradeable_splitter() {
+    use alloy::{
+        primitives::B256,
+        sol_types::{
+            SolCall,
+            SolValue,
+        },
+    };
+    use libid_contracts::{
+        bindings::{
+            escrow::HandleEscrow,
+            referral::ReferralSplitterV2,
+        },
+        deploy::{
+            deploy_proxy,
+            deploy_with_ctor,
+        },
+        platform_verifier::PlatformVerifier,
+        testing::{
+            deploy_stub_platform_verifier,
+            stub_payload,
+            StubPayload,
+            StubPlatformVerifier,
+        },
+    };
+    use libid_identity::platforms::PLATFORM_X;
+
+    let provider = test_provider();
+    let artifacts = Artifacts::embedded();
+    let deployer = default_signer(&provider).await;
+    let treasury = Address::repeat_byte(0x7e);
+    let x = PlatformVerifier::X.platform_id();
+    let quote = U256::from(7);
+    let fee = U256::from(10_000_000_000_000_000u64);
+
+    let verifier_proxy = deploy_behind_proxy(
+        &provider,
+        &artifacts,
+        "CeremonyProofVerifier",
+        &CeremonyProofVerifier::initializeCall { owner_: deployer },
+        None,
+    )
+    .await
+    .unwrap();
+    let registry_proxy = deploy_behind_proxy(
+        &provider,
+        &artifacts,
+        "IdentityRegistry",
+        &IdentityRegistry::initializeCall { owner_: deployer },
+        None,
+    )
+    .await
+    .unwrap();
+    let stub_address =
+        deploy_stub_platform_verifier(&provider, &artifacts, x, quote, None)
+            .await
+            .unwrap();
+    let escrow_proxy = deploy_behind_proxy(
+        &provider,
+        &artifacts,
+        "HandleEscrow",
+        &HandleEscrow::initializeCall {
+            owner_: deployer,
+            registry_: registry_proxy,
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    let implementation = deploy_with_ctor(
+        &provider,
+        &artifacts.bytecode("ReferralSplitterV2").unwrap(),
+        &(registry_proxy, escrow_proxy).abi_encode_params(),
+        "ReferralSplitterV2 (impl)",
+        None,
+    )
+    .await
+    .unwrap();
+    let init = ReferralSplitterV2::initializeCall {
+        owner_: deployer,
+        treasury_: treasury,
+        shareBps_: 3_000,
+        fee_: fee,
+    };
+    let splitter_address = deploy_proxy(
+        &provider,
+        &artifacts.bytecode("ERC1967Proxy").unwrap(),
+        implementation,
+        init.abi_encode().into(),
+        "ReferralSplitterV2",
+        None,
+    )
+    .await
+    .unwrap();
+
+    let registry = IdentityRegistry::new(registry_proxy, &provider);
+    registry
+        .setProofVerifier(verifier_proxy)
+        .send()
+        .await
+        .unwrap()
+        .get_receipt()
+        .await
+        .unwrap();
+    CeremonyProofVerifier::new(verifier_proxy, &provider)
+        .setVerifier(x, 1, stub_address)
+        .send()
+        .await
+        .unwrap()
+        .get_receipt()
+        .await
+        .unwrap();
+    StubPlatformVerifier::new(stub_address, &provider)
+        .set("1234567890".into(), "Alice_X".into())
+        .send()
+        .await
+        .unwrap()
+        .get_receipt()
+        .await
+        .unwrap();
+    let splitter = ReferralSplitterV2::new(splitter_address, &provider);
+    assert_eq!(splitter.fee().call().await.unwrap(), fee);
+    let waived = splitter.WAIVED().call().await.unwrap();
+    assert_eq!(waived, U256::from(1));
+
+    let referrer = B256::from(PLATFORM_X.handle_node("carol").unwrap());
+    let payload = stub_payload(&StubPayload {
+        ceremonyVersion: 1,
+        operationDomain: registry.OPERATION_DOMAIN().call().await.unwrap(),
+        authorizationNonce: B256::repeat_byte(0x02),
+        transactionData: (deployer,).abi_encode_params().into(),
+    });
+    let receipt = registry
+        .bindWithFeeCall(
+            x,
+            1,
+            payload,
+            "alice_x".into(),
+            false,
+            waived,
+            splitter_address,
+            (x, referrer).abi_encode_params().into(),
+        )
+        .value(quote + waived)
+        .send()
+        .await
+        .unwrap()
+        .get_receipt()
+        .await
+        .unwrap();
+    assert!(receipt.status());
+
+    let logged = receipt
+        .decoded_log::<ReferralSplitterV2::BindFee>()
+        .expect("BindFee");
+    assert_eq!(logged.referrerNode, referrer);
+    assert_eq!(logged.referrerPlatformId, x);
+    assert_eq!(logged.binder, deployer);
+    assert_eq!(logged.paid, waived);
+    assert_eq!(logged.fee, fee);
+    assert_eq!(logged.share, U256::ZERO);
+    assert_eq!(logged.outcome, 3, "Waived");
+
+    let escrow = HandleEscrow::new(escrow_proxy, &provider);
+    let native = escrow.NATIVE().call().await.unwrap();
+    assert_eq!(
+        escrow.escrowed(referrer, native).call().await.unwrap(),
+        U256::ZERO
+    );
+    assert_eq!(provider.get_balance(treasury).await.unwrap(), waived);
+}

@@ -1,0 +1,6 @@
+# ReferralSplitterV2 storage layout. Checked in CI by scripts/check-storage-layout.py.
+# Fields may only be APPENDED. Record an append with --update; see the script.
+root erc7201:libid.storage.ReferralSplitter 0x4305b6e959ed5973d3f92ace9a91173f788f78f595c7d3412f10b9034a155e00
+field slot=0 offset=0 treasury: address
+field slot=0 offset=20 shareBps: uint16
+field slot=1 offset=0 fee: uint256

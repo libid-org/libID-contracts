@@ -15,6 +15,7 @@ export const bindRoute = [
   ['NotaryService.sol', 'NotaryService'],
   ['IHonkVerifierErrors.sol', 'IHonkVerifierErrors'],
   ['ReferralSplitter.sol', 'ReferralSplitter'],
+  ['ReferralSplitterV2.sol', 'ReferralSplitterV2'],
 ]
 
 /**
@@ -36,5 +37,6 @@ export const walletRegistryRoute = [
   ['WalletFactory.sol', 'WalletFactory'],
   ['IdentityRegistry.sol', 'IdentityRegistry'],
   ['ReferralSplitter.sol', 'ReferralSplitter'],
+  ['ReferralSplitterV2.sol', 'ReferralSplitterV2'],
   ['HandleEscrow.sol', 'HandleEscrow'],
 ]

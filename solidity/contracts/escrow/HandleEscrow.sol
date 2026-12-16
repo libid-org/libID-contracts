@@ -13,6 +13,7 @@ import {NATIVE_TOKEN} from "../common/Constants.sol";
 import {HandleNode} from "../handles/HandleNode.sol";
 import {IHandleReveal} from "../handles/IHandleReveal.sol";
 import {IIdentityRegistry} from "../identity/IIdentityRegistry.sol";
+import {ILibIDEscrow} from "./ILibIDEscrow.sol";
 
 /// @title HandleEscrow - send to a platform handle before anybody holds it.
 /// @notice Holds value against a handle node until its holder claims it. Until
@@ -23,7 +24,14 @@ import {IIdentityRegistry} from "../identity/IIdentityRegistry.sol";
 ///      make it deposit can keep it locked. A claim empties the slot and opens a new
 ///      round, ending the old round's refunds.
 ///      Integration notes are in README.md beside this file.
-contract HandleEscrow is IHandleReveal, Initializable, UUPSUpgradeable, Ownable2StepUpgradeable, ReentrancyGuard {
+contract HandleEscrow is
+    ILibIDEscrow,
+    IHandleReveal,
+    Initializable,
+    UUPSUpgradeable,
+    Ownable2StepUpgradeable,
+    ReentrancyGuard
+{
     using SafeERC20 for IERC20;
 
     /// @notice The native token of the chain, as a token address (EIP-7528).

@@ -95,7 +95,7 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
 
     /// This wallet operation's data in a proof: the transaction data under the single form, or, under an Operation
     /// List, the one entry under `domain` whose data starts with this chain's id, since every wallet domain's data
-    /// commits a chain id (REQ-COMMON-01I).
+    /// commits a chain id (REQ-CHAIN-07E).
     function _own(bytes32 operationDomain, bytes memory transactionData, bytes32 domain)
         private
         view
