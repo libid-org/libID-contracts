@@ -750,6 +750,21 @@ contract ReferralSplitterV2Test is Test {
         assertEq(treasury.balance, 5);
     }
 
+    function test_priceOfRefusesAPriceALaterFeeOrShareLeftNoBindAccepts() public {
+        _allow(HALF);
+        vm.prank(OWNER);
+        splitter.setShare(0);
+        vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.DiscountShareIsZero.selector, HALF, FEE / 2));
+        splitter.priceOf(HALF);
+
+        vm.startPrank(OWNER);
+        splitter.setShare(SHARE_BPS);
+        splitter.setFee(2);
+        vm.stopPrank();
+        vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.DiscountPriceNotAboveWaived.selector, HALF, 1));
+        splitter.priceOf(HALF);
+    }
+
     function test_onlyTheOwnerAllowsOrDisallowsADiscount() public {
         bytes memory notOwner = abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this));
         vm.expectRevert(notOwner);

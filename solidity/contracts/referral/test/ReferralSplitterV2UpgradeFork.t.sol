@@ -33,12 +33,13 @@ contract ReferralSplitterV2UpgradeForkTest is Test {
 
     function setUp() public {
         string memory rpc = vm.envOr("FORK_RPC_URL", string(""));
-        if (bytes(rpc).length == 0) {
+        address proxy = vm.envOr("FORK_REFERRAL_SPLITTER", address(0));
+        if (bytes(rpc).length == 0 || proxy == address(0)) {
             vm.skip(true);
             return;
         }
         vm.createSelectFork(rpc);
-        splitter = ReferralSplitterV2(vm.envAddress("FORK_REFERRAL_SPLITTER"));
+        splitter = ReferralSplitterV2(proxy);
         registry = IdentityRegistry(address(splitter.REGISTRY()));
         proofVerifier = registry.proofVerifier();
         vm.mockCall(address(proofVerifier), abi.encodeCall(IProofVerifier.quote, (X, V1)), abi.encode(QUOTE));
