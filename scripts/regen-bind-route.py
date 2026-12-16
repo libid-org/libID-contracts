@@ -72,9 +72,15 @@ ROUTE = (
         "ReferralSplitter",
         "referral",
         "`ReferralSplitter` or `ReferralSplitterV2`, the fee receiver of every `bindWithFeeCall` "
-        "through it: the first's error set holds every error the second raises on a bind.",
+        "through it: an error both declare decodes here.",
     ),
-    Hop("ReferralSplitterV2", None, "ReferralSplitterV2", "referral"),
+    Hop(
+        "ReferralSplitterV2",
+        "ReferralV2",
+        "ReferralSplitterV2",
+        "referral",
+        "`ReferralSplitterV2`, for an error `ReferralSplitter` does not declare, such as a discount's.",
+    ),
 )
 
 DECODED = tuple(hop for hop in ROUTE if hop.variant)

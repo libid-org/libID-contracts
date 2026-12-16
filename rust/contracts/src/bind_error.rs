@@ -90,7 +90,10 @@ mod tests {
             self,
             IdentityRegistryErrors,
         },
-        referral::ReferralSplitter::ReferralSplitterErrors,
+        referral::{
+            ReferralSplitter::ReferralSplitterErrors,
+            ReferralSplitterV2::ReferralSplitterV2Errors,
+        },
     };
 
     /// Revert data built from the signature, independent of the bindings.
@@ -209,6 +212,24 @@ mod tests {
         match error {
             BindError::Referral(ReferralSplitterErrors::WrongBindFee(e)) => {
                 assert_eq!((e.required, e.provided), (U256::from(1), U256::from(2)));
+            }
+            other => panic!("decoded as {other}"),
+        }
+    }
+
+    /// An error only the upgradeable splitter raises on a bind decodes as its
+    /// own, fields included.
+    #[test]
+    fn names_an_upgradeable_splitter_refusal() {
+        let data = revert(
+            "DiscountShareIsZero(uint16,uint256)",
+            (1u16, U256::from(2)).abi_encode_params(),
+        );
+        let error = BindError::decode(&data).expect("decodes");
+        assert_eq!(error.contracts(), ["ReferralSplitterV2"]);
+        match error {
+            BindError::ReferralV2(ReferralSplitterV2Errors::DiscountShareIsZero(e)) => {
+                assert_eq!((e.bps, e.price), (1, U256::from(2)));
             }
             other => panic!("decoded as {other}"),
         }
