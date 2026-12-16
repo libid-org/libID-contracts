@@ -546,6 +546,306 @@ contract ReferralSplitterV2Test is Test {
         _sweep(_node("carol"), ReferralSplitterV2.Outcome.Paid);
     }
 
+    // ─── Discounts ──────────────────────────────────────────────────
+
+    uint16 constant HALF = 5_000;
+
+    function _allow(uint16 bps) private {
+        vm.prank(OWNER);
+        splitter.allowDiscount(bps);
+    }
+
+    /// WALLET binds "frank" paying `paid`, which the splitter refuses as `WrongBindFee` against `listed`.
+    function _expectWrongFee(uint256 listed, uint256 paid) private {
+        bytes memory payload = _stage(WALLET, "frank");
+        vm.prank(WALLET);
+        vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.WrongBindFee.selector, listed, paid));
+        registry.bindWithFeeCall{value: QUOTE + paid}(X, 1, payload, "", false, paid, address(splitter), "");
+    }
+
+    /// The `bps` of every `DiscountedBind` in `logs`, with the session it names; fails unless there is one.
+    function _discounted(Vm.Log[] memory logs) private view returns (bytes32 sessionId, uint16 bps) {
+        uint256 found;
+        for (uint256 i = 0; i < logs.length; ++i) {
+            if (logs[i].emitter == address(splitter) && logs[i].topics[0] == ReferralSplitterV2.DiscountedBind.selector)
+            {
+                sessionId = logs[i].topics[1];
+                bps = abi.decode(logs[i].data, (uint16));
+                ++found;
+            }
+        }
+        assertEq(found, 1, "one DiscountedBind per discounted bind");
+    }
+
+    function test_aNewSplitterAllowsNoDiscount() public view {
+        assertEq(splitter.discounts().length, 0);
+    }
+
+    function test_anAllowedDiscountPaysTheScaledShareAndTheTreasuryTheRest() public {
+        _allow(HALF);
+        uint256 price = splitter.priceOf(HALF);
+        assertEq(price, FEE / 2);
+        uint256 share = price * SHARE_BPS / 10_000;
+        bytes32 dave = _node("dave");
+
+        bytes memory payload = _stage(WALLET, "alice");
+        vm.expectEmit(true, true, true, false, address(escrow));
+        emit HandleEscrow.Deposited(dave, NATIVE_TOKEN, address(splitter), 0, share, 0);
+        vm.expectEmit(true, true, false, true, address(splitter));
+        emit ReferralSplitterV2.BindFee(
+            dave, WALLET, bytes32(0), X, X, _node("alice"), price, FEE, share, ReferralSplitterV2.Outcome.Paid
+        );
+        vm.recordLogs();
+        vm.prank(WALLET);
+        registry.bindWithFeeCall{value: QUOTE + price}(
+            X, 1, payload, "", false, price, address(splitter), _referral(dave)
+        );
+
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        (uint256 logged, ReferralSplitterV2.Outcome outcome) = _logged(logs);
+        assertEq(logged, share);
+        assertEq(uint8(outcome), uint8(ReferralSplitterV2.Outcome.Paid));
+        (bytes32 sessionId, uint16 bps) = _discounted(logs);
+        assertEq(sessionId, verifier.lastDigest());
+        assertEq(bps, HALF);
+        assertEq(escrow.escrowed(dave, NATIVE_TOKEN), share);
+        assertEq(treasury.balance, price - share);
+        assertEq(address(splitter).balance, 0);
+    }
+
+    /// @dev A discount changes the price, not who is paid: the outcome rules of a full fee hold.
+    function test_aDiscountedBindFollowsTheFullFeesOutcomes() public {
+        _allow(HALF);
+        uint256 price = FEE / 2;
+        _hold(WALLET, "carol");
+        vm.recordLogs();
+        _referredBind("alice", price, _referral(_node("carol")));
+        assertEq(uint8(_outcome(vm.getRecordedLogs())), uint8(ReferralSplitterV2.Outcome.SelfReferral));
+
+        vm.recordLogs();
+        _referredBind("bob", price, "");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(uint8(_outcome(logs)), uint8(ReferralSplitterV2.Outcome.NoReferral));
+        (, uint16 bps) = _discounted(logs);
+        assertEq(bps, HALF);
+
+        address refusing = address(new RefusingHolder());
+        _hold(refusing, "dan");
+        vm.recordLogs();
+        _referredBind("eve", price, _referral(_node("dan")));
+        assertEq(uint8(_outcome(vm.getRecordedLogs())), uint8(ReferralSplitterV2.Outcome.Refused));
+        assertEq(treasury.balance, 3 * price);
+    }
+
+    function test_aFullFeeLogsNoDiscount() public {
+        _allow(HALF);
+        vm.recordLogs();
+        _referredBind("alice", FEE, "");
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        for (uint256 i = 0; i < logs.length; ++i) {
+            assertTrue(logs[i].topics[0] != ReferralSplitterV2.DiscountedBind.selector);
+        }
+    }
+
+    /// @dev Around an allowed price, a price nobody allowed, and one wei over the fee.
+    function test_aValueNoAllowedDiscountGivesRevertsTheBind() public {
+        _allow(HALF);
+        uint256[5] memory paid = [FEE / 2 - 1, FEE / 2 + 1, FEE / 4, FEE + 1, FEE - 1];
+        for (uint256 i = 0; i < paid.length; ++i) {
+            _expectWrongFee(FEE, paid[i]);
+        }
+        assertEq(registry.resolveHandle(X, "frank"), address(0));
+        assertEq(treasury.balance, 0);
+    }
+
+    /// @dev 12.5% of a fee one wei above 0.01 ether is 1.25e15 + 0.125 wei: the price is the ceiling.
+    function test_aDiscountsPriceRoundsUp() public {
+        uint256 fee = 0.01 ether + 1;
+        uint16 eighth = 1_250;
+        uint256 floor = fee * eighth / 10_000;
+        vm.prank(OWNER);
+        splitter.setFee(fee);
+        _allow(eighth);
+        assertEq(splitter.priceOf(eighth), floor + 1);
+
+        _expectWrongFee(fee, floor);
+        _hold(REFERRER, "carol");
+        uint256 before = REFERRER.balance;
+        _referredBind("alice", splitter.priceOf(eighth), _referral(_node("carol")));
+        assertEq(REFERRER.balance - before, (floor + 1) * SHARE_BPS / 10_000);
+        assertEq(treasury.balance, floor + 1 - (REFERRER.balance - before));
+    }
+
+    function test_priceOfIsTheCurrentFeesPriceOfAnAllowedDiscount() public {
+        _allow(HALF);
+        vm.prank(OWNER);
+        splitter.setFee(0.03 ether);
+        assertEq(splitter.priceOf(HALF), 0.015 ether);
+        _referredBind("alice", splitter.priceOf(HALF), "");
+        assertEq(treasury.balance, 0.015 ether);
+    }
+
+    function test_priceOfRefusesADiscountNotAllowed() public {
+        vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.DiscountNotAllowed.selector, HALF));
+        splitter.priceOf(HALF);
+    }
+
+    /// @dev One wei is a waived fee even beside discounts, and a discount never prices at it.
+    function test_oneWeiStaysWaivedBesideDiscounts() public {
+        _allow(HALF);
+        _allow(1);
+        _hold(REFERRER, "carol");
+        vm.recordLogs();
+        _referredBind("alice", splitter.WAIVED(), _referral(_node("carol")));
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        (uint256 share, ReferralSplitterV2.Outcome outcome) = _logged(logs);
+        assertEq(share, 0);
+        assertEq(uint8(outcome), uint8(ReferralSplitterV2.Outcome.Waived));
+        for (uint256 i = 0; i < logs.length; ++i) {
+            assertTrue(logs[i].topics[0] != ReferralSplitterV2.DiscountedBind.selector);
+        }
+    }
+
+    function test_aDisallowedDiscountsPriceRevertsAgain() public {
+        _allow(HALF);
+        _referredBind("alice", FEE / 2, "");
+        vm.expectEmit(false, false, false, true, address(splitter));
+        emit ReferralSplitterV2.DiscountDisallowed(HALF);
+        vm.prank(OWNER);
+        splitter.disallowDiscount(HALF);
+        assertEq(splitter.discounts().length, 0);
+        _expectWrongFee(FEE, FEE / 2);
+    }
+
+    /// @dev A later lower share, or a lower fee, can leave an allowed discount paying its referrer nothing.
+    function test_aDiscountWhoseShareFellToZeroRevertsTheBind() public {
+        _allow(HALF);
+        vm.prank(OWNER);
+        splitter.setShare(0);
+        bytes memory refused = abi.encodeWithSelector(ReferralSplitterV2.DiscountShareIsZero.selector, HALF, FEE / 2);
+        _hold(REFERRER, "carol");
+        bytes[2] memory feeData = [bytes(""), _referral(_node("carol"))];
+        for (uint256 j = 0; j < feeData.length; ++j) {
+            bytes memory payload = _stage(WALLET, "alice");
+            vm.prank(WALLET);
+            vm.expectRevert(refused);
+            registry.bindWithFeeCall{value: QUOTE + FEE / 2}(
+                X, 1, payload, "", false, FEE / 2, address(splitter), feeData[j]
+            );
+        }
+
+        vm.startPrank(OWNER);
+        splitter.setShare(SHARE_BPS);
+        splitter.setFee(6);
+        vm.stopPrank();
+        bytes memory payload3 = _stage(WALLET, "alice");
+        vm.prank(WALLET);
+        vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.DiscountShareIsZero.selector, HALF, 3));
+        registry.bindWithFeeCall{value: QUOTE + 3}(X, 1, payload3, "", false, 3, address(splitter), "");
+
+        uint256 before = REFERRER.balance;
+        _referredBind("alice", 6, _referral(_node("carol")));
+        assertEq(registry.resolveHandle(X, "alice"), WALLET);
+        assertEq(REFERRER.balance - before, 1);
+        assertEq(treasury.balance, 5);
+    }
+
+    function test_onlyTheOwnerAllowsOrDisallowsADiscount() public {
+        bytes memory notOwner = abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, address(this));
+        vm.expectRevert(notOwner);
+        splitter.allowDiscount(HALF);
+        _allow(HALF);
+        vm.expectRevert(notOwner);
+        splitter.disallowDiscount(HALF);
+        assertEq(splitter.discounts().length, 1);
+    }
+
+    function test_allowingAndDisallowingIsLoggedAndListed() public {
+        vm.startPrank(OWNER);
+        vm.expectEmit(false, false, false, true, address(splitter));
+        emit ReferralSplitterV2.DiscountAllowed(HALF);
+        splitter.allowDiscount(HALF);
+        splitter.allowDiscount(1_300);
+        splitter.allowDiscount(1_250);
+        splitter.disallowDiscount(HALF);
+        vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.DiscountNotAllowed.selector, HALF));
+        splitter.disallowDiscount(HALF);
+        vm.stopPrank();
+        uint16[] memory list = splitter.discounts();
+        assertEq(list.length, 2);
+        assertTrue(list[0] != list[1]);
+        assertTrue(list[0] == 1_300 || list[0] == 1_250);
+        assertTrue(list[1] == 1_300 || list[1] == 1_250);
+    }
+
+    function test_allowDiscountRefusesABpsOutsideTheFee() public {
+        uint16[3] memory bad = [uint16(0), 10_000, 10_001];
+        for (uint256 i = 0; i < bad.length; ++i) {
+            vm.prank(OWNER);
+            vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.DiscountOutOfRange.selector, bad[i]));
+            splitter.allowDiscount(bad[i]);
+        }
+        _allow(1);
+        _allow(9_999);
+    }
+
+    function test_allowDiscountRefusesADuplicate() public {
+        _allow(HALF);
+        vm.prank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.DiscountAlreadyAllowed.selector, HALF));
+        splitter.allowDiscount(HALF);
+    }
+
+    function test_allowDiscountRefusesAFullList() public {
+        uint256 max = splitter.MAX_DISCOUNTS();
+        for (uint256 i = 1; i <= max; ++i) {
+            _allow(uint16(i * 1_000));
+        }
+        vm.prank(OWNER);
+        vm.expectRevert(ReferralSplitterV2.TooManyDiscounts.selector);
+        splitter.allowDiscount(9_500);
+    }
+
+    /// @dev The most discounts there may be, the price matching the last one searched.
+    function test_aFullListPricesItsLastDiscount() public {
+        uint256 max = splitter.MAX_DISCOUNTS();
+        for (uint256 i = 1; i <= max; ++i) {
+            _allow(uint16(i * 1_000));
+        }
+        uint16 last = uint16(max * 1_000);
+        vm.recordLogs();
+        _referredBind("alice", splitter.priceOf(last), "");
+        (, uint16 bps) = _discounted(vm.getRecordedLogs());
+        assertEq(bps, last);
+    }
+
+    /// @dev At a fee of 2 wei every discount prices at 1 wei, a waived fee.
+    function test_allowDiscountRefusesAPriceNotAboveWaived() public {
+        vm.prank(OWNER);
+        splitter.setFee(2);
+        vm.prank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.DiscountPriceNotAboveWaived.selector, HALF, 1));
+        splitter.allowDiscount(HALF);
+    }
+
+    /// @dev At a fee of 3 wei, 99.99% rounds up to the whole fee.
+    function test_allowDiscountRefusesAPriceNotBelowTheFee() public {
+        vm.prank(OWNER);
+        splitter.setFee(3);
+        vm.prank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.DiscountPriceNotBelowFee.selector, 9_999, 3));
+        splitter.allowDiscount(9_999);
+    }
+
+    /// @dev At a fee of 100 wei and a 30% share, 2% prices at 2 wei and shares 0.6 wei.
+    function test_allowDiscountRefusesAPriceThatSharesNothing() public {
+        vm.prank(OWNER);
+        splitter.setFee(100);
+        vm.prank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(ReferralSplitterV2.DiscountShareIsZero.selector, 200, 2));
+        splitter.allowDiscount(200);
+    }
+
     // ─── Settings ───────────────────────────────────────────────────
 
     function test_onlyTheOwnerChangesTheSettings() public {
@@ -656,6 +956,9 @@ contract ReferralSplitterV2Test is Test {
 
     /// @dev The settings live in the proxy's storage, so a new implementation keeps them and the address.
     function test_theOwnerUpgradesAndTheSettingsStay() public {
+        _hold(REFERRER, "carol");
+        _referredBind("bob", FEE, _referral(_node("carol")));
+        _allow(HALF);
         vm.startPrank(OWNER);
         splitter.setFee(0.02 ether);
         splitter.setShare(2_000);
@@ -670,8 +973,9 @@ contract ReferralSplitterV2Test is Test {
         assertEq(splitter.treasury(), treasury);
         assertEq(splitter.shareBps(), 2_000);
         assertEq(splitter.fee(), 0.02 ether);
+        assertEq(splitter.discounts().length, 1);
+        assertEq(splitter.priceOf(HALF), 0.01 ether);
 
-        _hold(REFERRER, "carol");
         uint256 before = REFERRER.balance;
         _referredBind("alice", 0.02 ether, _referral(_node("carol")));
         assertEq(REFERRER.balance - before, 0.02 ether * 2_000 / 10_000);
