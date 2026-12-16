@@ -18,7 +18,9 @@ use crate::bind_route::ROUTE;
 
 impl BindError {
     /// The error `revert_data` encodes, or `None` when no contract on the
-    /// route declares its selector or its fields do not decode.
+    /// route declares its selector, its fields do not decode, or only a hop
+    /// that decodes nothing declares it, which holds for errors never raised
+    /// on a bind.
     pub fn decode(revert_data: &[u8]) -> Option<Self> {
         ROUTE
             .iter()
@@ -280,6 +282,45 @@ mod tests {
                 "{}",
                 TelegramPlatformVerifierErrors::signature_by_selector(*selector)
                     .unwrap_or("?")
+            );
+        }
+    }
+
+    /// The ReferralSplitterV2 hop decodes nothing, which holds only while
+    /// ReferralSplitter's set declares every error V2 raises on a bind. None
+    /// of the listed rest is raised on a bind, so an error `onBindFee` can
+    /// raise never goes on the list. Each listed one is V2's alone, so the
+    /// list stays exact.
+    #[test]
+    fn the_first_splitter_declares_every_bind_error_of_the_second() {
+        const NOT_ON_A_BIND: [&str; 9] = [
+            "FeeNotAboveWaived(uint256)",
+            "InvalidInitialization()",
+            "NotInitializing()",
+            "UUPSUnauthorizedCallContext()",
+            "UUPSUnsupportedProxiableUUID(bytes32)",
+            "ERC1967InvalidImplementation(address)",
+            "ERC1967NonPayable()",
+            "AddressEmptyCode(address)",
+            "FailedCall()",
+        ];
+        for selector in ReferralSplitterV2Errors::SELECTORS {
+            let signature =
+                ReferralSplitterV2Errors::signature_by_selector(*selector).unwrap_or("?");
+            assert!(
+                ReferralSplitterErrors::valid_selector(*selector)
+                    || NOT_ON_A_BIND.contains(&signature),
+                "{signature}"
+            );
+        }
+        for signature in NOT_ON_A_BIND {
+            assert!(
+                ReferralSplitterV2Errors::SELECTORS.iter().any(|selector| {
+                    ReferralSplitterV2Errors::signature_by_selector(*selector)
+                        == Some(signature)
+                        && !ReferralSplitterErrors::valid_selector(*selector)
+                }),
+                "{signature}"
             );
         }
     }
