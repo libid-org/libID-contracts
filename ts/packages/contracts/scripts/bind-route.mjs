@@ -35,4 +35,8 @@ export const walletRegistryRoute = [
   ['IWebWallet.sol', 'IWebWallet'],
   ['WalletForwarder.sol', 'WalletForwarder'],
   ['WalletFactory.sol', 'WalletFactory'],
+  ['IdentityRegistry.sol', 'IdentityRegistry'],
+  ['ReferralSplitter.sol', 'ReferralSplitter'],
+  ['ReferralSplitterV2.sol', 'ReferralSplitterV2'],
+  ['HandleEscrow.sol', 'HandleEscrow'],
 ]

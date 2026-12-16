@@ -22,6 +22,7 @@ use crate::bindings::{
         XPlatformVerifier::XPlatformVerifierErrors,
     },
     circuits::IHonkVerifierErrors::IHonkVerifierErrorsErrors,
+    escrow::HandleEscrow::HandleEscrowErrors,
     identity::IdentityRegistry::IdentityRegistryErrors,
     referral::{
         ReferralSplitter::ReferralSplitterErrors,
@@ -46,7 +47,9 @@ pub(crate) type Decode<E> = fn(&[u8]) -> Option<E>;
 /// decoded by the first error set on the route that declares its selector.
 /// Many selectors are declared by several contracts, so the variant names
 /// the error set, not the contract that reverted;
-/// [`BindError::contracts`] lists every contract that could have.
+/// [`BindError::contracts`] lists every contract that could have. A
+/// contract the route gains adds a variant.
+#[non_exhaustive]
 pub enum BindError {
     /// `IdentityRegistry`.
     Registry(IdentityRegistryErrors),
@@ -160,7 +163,9 @@ impl BindError {
 /// decoded by the first error set on the route that declares its selector.
 /// Many selectors are declared by several contracts, so the variant names
 /// the error set, not the contract that reverted;
-/// [`WalletRegistryError::contracts`] lists every contract that could have.
+/// [`WalletRegistryError::contracts`] lists every contract that could have. A
+/// contract the route gains adds a variant.
+#[non_exhaustive]
 pub enum WalletRegistryError {
     /// `WalletRegistry`.
     Registry(WalletRegistryErrors),
@@ -182,13 +187,19 @@ pub enum WalletRegistryError {
     Forwarder(WalletForwarderErrors),
     /// `WalletFactory`, with the `Create3` errors of `createAndExecute`.
     Factory(WalletFactoryErrors),
+    /// `IdentityRegistry`.
+    Identities(IdentityRegistryErrors),
+    /// `ReferralSplitter` or `ReferralSplitterV2`, the onboarding bind's fee receiver: the first's error set holds every error the second raises on a bind.
+    Referral(ReferralSplitterErrors),
+    /// `HandleEscrow`.
+    Escrow(HandleEscrowErrors),
     /// A Solidity `Panic(uint256)`, with its code: a failed `assert`, an
     /// overflow, an index out of bounds, in any contract on the route.
     Panic(U256),
 }
 
 /// The route's error sets, in the order `WalletRegistryError::decode` tries them.
-pub(crate) const WALLET_REGISTRY_ROUTE: [(&str, Declares, Decode<WalletRegistryError>); 11] = [
+pub(crate) const WALLET_REGISTRY_ROUTE: [(&str, Declares, Decode<WalletRegistryError>); 15] = [
     (
         "WalletRegistry",
         WalletRegistryErrors::valid_selector,
@@ -244,6 +255,26 @@ pub(crate) const WALLET_REGISTRY_ROUTE: [(&str, Declares, Decode<WalletRegistryE
         WalletFactoryErrors::valid_selector,
         |d| WalletFactoryErrors::abi_decode(d).ok().map(WalletRegistryError::Factory),
     ),
+    (
+        "IdentityRegistry",
+        IdentityRegistryErrors::valid_selector,
+        |d| IdentityRegistryErrors::abi_decode(d).ok().map(WalletRegistryError::Identities),
+    ),
+    (
+        "ReferralSplitter",
+        ReferralSplitterErrors::valid_selector,
+        |d| ReferralSplitterErrors::abi_decode(d).ok().map(WalletRegistryError::Referral),
+    ),
+    (
+        "ReferralSplitterV2",
+        ReferralSplitterV2Errors::valid_selector,
+        |_| None,
+    ),
+    (
+        "HandleEscrow",
+        HandleEscrowErrors::valid_selector,
+        |d| HandleEscrowErrors::abi_decode(d).ok().map(WalletRegistryError::Escrow),
+    ),
 ];
 
 impl WalletRegistryError {
@@ -260,6 +291,9 @@ impl WalletRegistryError {
             Self::Wallet(e) => IWebWalletErrors::signature_by_selector(e.selector()),
             Self::Forwarder(e) => WalletForwarderErrors::signature_by_selector(e.selector()),
             Self::Factory(e) => WalletFactoryErrors::signature_by_selector(e.selector()),
+            Self::Identities(e) => IdentityRegistryErrors::signature_by_selector(e.selector()),
+            Self::Referral(e) => ReferralSplitterErrors::signature_by_selector(e.selector()),
+            Self::Escrow(e) => HandleEscrowErrors::signature_by_selector(e.selector()),
             Self::Panic(_) => Some(Panic::SIGNATURE),
         }
         .unwrap_or("unknown")
@@ -278,6 +312,9 @@ impl WalletRegistryError {
             Self::Wallet(e) => e.selector(),
             Self::Forwarder(e) => e.selector(),
             Self::Factory(e) => e.selector(),
+            Self::Identities(e) => e.selector(),
+            Self::Referral(e) => e.selector(),
+            Self::Escrow(e) => e.selector(),
             Self::Panic(_) => Panic::SELECTOR,
         }
     }
