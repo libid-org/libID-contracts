@@ -32,12 +32,13 @@ contract IdentityRegistryUpgradeForkTest is Test {
 
     function setUp() public {
         string memory rpc = vm.envOr("FORK_RPC_URL", string(""));
-        if (bytes(rpc).length == 0) {
+        address proxy = vm.envOr("FORK_IDENTITY_REGISTRY", address(0));
+        if (bytes(rpc).length == 0 || proxy == address(0)) {
             vm.skip(true);
             return;
         }
         vm.createSelectFork(rpc);
-        registry = IdentityRegistry(vm.envAddress("FORK_IDENTITY_REGISTRY"));
+        registry = IdentityRegistry(proxy);
         proofVerifier = registry.proofVerifier();
         owner = registry.owner();
         vm.mockCall(address(proofVerifier), abi.encodeCall(IProofVerifier.quote, (X, V1)), abi.encode(QUOTE));

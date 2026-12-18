@@ -65,8 +65,10 @@ pub enum BindError {
     NotaryService(NotaryServiceErrors),
     /// `HonkVerifier`.
     HonkVerifier(IHonkVerifierErrorsErrors),
-    /// `ReferralSplitter` or `ReferralSplitterV2`, the fee receiver of every `bindWithFeeCall` through it: the first's error set holds every error the second raises on a bind.
+    /// `ReferralSplitter` or `ReferralSplitterV2`, the fee receiver of every `bindWithFeeCall` through it: an error both declare decodes here.
     Referral(ReferralSplitterErrors),
+    /// `ReferralSplitterV2`, for an error `ReferralSplitter` does not declare, such as a discount's.
+    ReferralV2(ReferralSplitterV2Errors),
     /// A Solidity `Panic(uint256)`, with its code: a failed `assert`, an
     /// overflow, an index out of bounds, in any contract on the route.
     Panic(U256),
@@ -122,7 +124,7 @@ pub(crate) const ROUTE: [(&str, Declares, Decode<BindError>); 10] = [
     (
         "ReferralSplitterV2",
         ReferralSplitterV2Errors::valid_selector,
-        |_| None,
+        |d| ReferralSplitterV2Errors::abi_decode(d).ok().map(BindError::ReferralV2),
     ),
 ];
 
@@ -138,6 +140,7 @@ impl BindError {
             Self::NotaryService(e) => NotaryServiceErrors::signature_by_selector(e.selector()),
             Self::HonkVerifier(e) => IHonkVerifierErrorsErrors::signature_by_selector(e.selector()),
             Self::Referral(e) => ReferralSplitterErrors::signature_by_selector(e.selector()),
+            Self::ReferralV2(e) => ReferralSplitterV2Errors::signature_by_selector(e.selector()),
             Self::Panic(_) => Some(Panic::SIGNATURE),
         }
         .unwrap_or("unknown")
@@ -154,6 +157,7 @@ impl BindError {
             Self::NotaryService(e) => e.selector(),
             Self::HonkVerifier(e) => e.selector(),
             Self::Referral(e) => e.selector(),
+            Self::ReferralV2(e) => e.selector(),
             Self::Panic(_) => Panic::SELECTOR,
         }
     }
@@ -189,8 +193,10 @@ pub enum WalletRegistryError {
     Factory(WalletFactoryErrors),
     /// `IdentityRegistry`.
     Identities(IdentityRegistryErrors),
-    /// `ReferralSplitter` or `ReferralSplitterV2`, the onboarding bind's fee receiver: the first's error set holds every error the second raises on a bind.
+    /// `ReferralSplitter` or `ReferralSplitterV2`, the onboarding bind's fee receiver: an error both declare decodes here.
     Referral(ReferralSplitterErrors),
+    /// `ReferralSplitterV2`, for an error `ReferralSplitter` does not declare, such as a discount's.
+    ReferralV2(ReferralSplitterV2Errors),
     /// `HandleEscrow`.
     Escrow(HandleEscrowErrors),
     /// A Solidity `Panic(uint256)`, with its code: a failed `assert`, an
@@ -268,7 +274,7 @@ pub(crate) const WALLET_REGISTRY_ROUTE: [(&str, Declares, Decode<WalletRegistryE
     (
         "ReferralSplitterV2",
         ReferralSplitterV2Errors::valid_selector,
-        |_| None,
+        |d| ReferralSplitterV2Errors::abi_decode(d).ok().map(WalletRegistryError::ReferralV2),
     ),
     (
         "HandleEscrow",
@@ -293,6 +299,7 @@ impl WalletRegistryError {
             Self::Factory(e) => WalletFactoryErrors::signature_by_selector(e.selector()),
             Self::Identities(e) => IdentityRegistryErrors::signature_by_selector(e.selector()),
             Self::Referral(e) => ReferralSplitterErrors::signature_by_selector(e.selector()),
+            Self::ReferralV2(e) => ReferralSplitterV2Errors::signature_by_selector(e.selector()),
             Self::Escrow(e) => HandleEscrowErrors::signature_by_selector(e.selector()),
             Self::Panic(_) => Some(Panic::SIGNATURE),
         }
@@ -314,6 +321,7 @@ impl WalletRegistryError {
             Self::Factory(e) => e.selector(),
             Self::Identities(e) => e.selector(),
             Self::Referral(e) => e.selector(),
+            Self::ReferralV2(e) => e.selector(),
             Self::Escrow(e) => e.selector(),
             Self::Panic(_) => Panic::SELECTOR,
         }

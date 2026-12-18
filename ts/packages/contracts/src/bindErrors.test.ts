@@ -37,6 +37,10 @@ describe('bindErrorsAbi', () => {
         'UnknownVersion',
         concatHex([selector('UnknownVersion(bytes32,uint16)'), PROVED, pad('0x01')]),
       ],
+      [
+        'DiscountShareIsZero',
+        concatHex([selector('DiscountShareIsZero(uint16,uint256)'), pad('0x01'), pad('0x02')]),
+      ],
     ]
     for (const [name, data] of cases) {
       expect(decodeErrorResult({ abi: bindErrorsAbi, data }).errorName).toBe(name)

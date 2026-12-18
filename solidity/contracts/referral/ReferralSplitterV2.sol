@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
+import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
 
 import {HandleEscrow, NATIVE_TOKEN} from "../escrow/HandleEscrow.sol";
@@ -10,9 +11,10 @@ import {IBindFeeReceiver} from "../identity/IBindFeeReceiver.sol";
 import {IIdentityRegistry} from "../identity/IIdentityRegistry.sol";
 
 /// @title ReferralSplitterV2 - a bind's service fee, shared with the handle that referred it.
-/// @notice The registry's `bindWithFeeCall` pays here either `fee` or `WAIVED`;
-///         any other amount reverts the bind. At `fee`, with a referral in
-///         `feeData`, `shareBps` of the fee goes to the referrer's handle node
+/// @notice The registry's `bindWithFeeCall` pays here `fee`, `WAIVED`, or the
+///         price of a discount the owner allows; any other amount reverts the
+///         bind. At `fee` or a discount's price, with a referral in
+///         `feeData`, `shareBps` of what it paid goes to the referrer's handle node
 ///         through the escrow: to its holder, or held until somebody binds it.
 ///         The rest, a waived fee, and any share that cannot be delivered go to
 ///         `treasury`. Every bind through it logs one `BindFee`.
@@ -23,7 +25,7 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
     /// @notice What a bind's fee did for its referrer.
     enum Outcome {
         /// Deposited with the escrow, which logs `Forwarded` or `Deposited` with this contract as `sender`;
-        /// a zero `shareBps` delivers a share of 0.
+        /// a zero `shareBps` delivers a share of 0 at the full fee, and a discount whose share rounds to 0 reverts.
         Paid,
         /// The binder holds the referrer's node; the treasury took the share.
         SelfReferral,
@@ -38,6 +40,9 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
 
     /// @notice The amount a bind pays when its link fee is waived: the registry refuses a fee of 0.
     uint256 public constant WAIVED = 1;
+
+    /// @notice The most discounts the owner may allow at once, which bounds a bind's search for its price.
+    uint256 public constant MAX_DISCOUNTS = 8;
 
     uint16 private constant WHOLE = 10_000;
 
@@ -55,8 +60,10 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
         address treasury;
         /// The referrer's part of a fee, in basis points.
         uint16 shareBps;
-        /// What a bind through the splitter pays when its fee is not waived.
+        /// What a bind through the splitter pays when it is neither waived nor discounted.
         uint256 fee;
+        /// The discounts a bind may pay, each in basis points of `fee`, at most `MAX_DISCOUNTS`.
+        uint16[] discounts;
     }
 
     // keccak256(abi.encode(uint256(keccak256("libid.storage.ReferralSplitter")) - 1)) & ~bytes32(uint256(0xff))
@@ -89,9 +96,14 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
         Outcome outcome
     );
 
+    /// @notice A bind paid the price of the discount `bps`, beside its `BindFee`.
+    event DiscountedBind(bytes32 indexed sessionId, uint16 bps);
+
     event ShareSet(uint16 shareBps);
     event TreasurySet(address treasury);
     event FeeSet(uint256 fee);
+    event DiscountAllowed(uint16 bps);
+    event DiscountDisallowed(uint16 bps);
 
     // ─── Errors ─────────────────────────────────────────────────────
 
@@ -100,7 +112,7 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
     error EscrowOfAnotherRegistry(address escrowRegistry);
     /// `onBindFee` came from somebody other than the registry.
     error NotRegistry(address caller);
-    /// `onBindFee` carried a value other than `fee` or `WAIVED`.
+    /// `onBindFee` carried a value other than `fee`, `WAIVED` or an allowed discount's price.
     error WrongBindFee(uint256 required, uint256 provided);
     /// `feeData` is neither empty nor `abi.encode(bytes32 referrerPlatformId, bytes32 referrerNode)`.
     error BadFeeData(uint256 length);
@@ -111,6 +123,19 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
     /// A fee at or below `WAIVED` could not be told from a waived one.
     error FeeNotAboveWaived(uint256 fee);
     error RenounceDisabled();
+    /// A discount is from 1 to 9,999 basis points of the fee.
+    error DiscountOutOfRange(uint16 bps);
+    error DiscountAlreadyAllowed(uint16 bps);
+    error DiscountNotAllowed(uint16 bps);
+    /// `MAX_DISCOUNTS` are allowed already.
+    error TooManyDiscounts();
+    /// At the current fee the discount's price could not be told from a waived fee.
+    error DiscountPriceNotAboveWaived(uint16 bps, uint256 price);
+    /// At the current fee the discount's price, rounded up, is the whole fee.
+    error DiscountPriceNotBelowFee(uint16 bps, uint256 price);
+    /// At the current fee and share the discount's price would pay the referrer nothing: `allowDiscount` refuses
+    /// it, and a bind paying it reverts, with or without a referrer.
+    error DiscountShareIsZero(uint16 bps, uint256 price);
 
     // ─── Setup ──────────────────────────────────────────────────────
 
@@ -146,9 +171,23 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
         return _s().shareBps;
     }
 
-    /// @notice What a bind through the splitter pays when its fee is not waived.
+    /// @notice What a bind through the splitter pays when it is neither waived nor discounted.
     function fee() external view returns (uint256) {
         return _s().fee;
+    }
+
+    /// @notice The discounts a bind may pay, each in basis points of `fee`, in no set order.
+    function discounts() external view returns (uint16[] memory) {
+        return _s().discounts;
+    }
+
+    /// @notice What a bind pays for the allowed discount `bps` at the current fee and share: `fee * bps / 10_000`,
+    ///         rounded up. Reverts `DiscountNotAllowed` for any other `bps`, and with `allowDiscount`'s errors when
+    ///         a later fee or share change left a price no bind accepts.
+    function priceOf(uint16 bps) external view returns (uint256) {
+        ReferralSplitterStorage storage $ = _s();
+        if (!_isAllowed($.discounts, bps)) revert DiscountNotAllowed(bps);
+        return _validPrice($, bps);
     }
 
     function setTreasury(address treasury_) external onlyOwner {
@@ -163,6 +202,33 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
     /// @notice Above `WAIVED`.
     function setFee(uint256 fee_) external onlyOwner {
         _setFee(fee_);
+    }
+
+    /// @notice Lets any binder pay `fee * bps / 10_000`, rounded up, from 1 to 9,999 basis points. At the current
+    ///         fee and share the price must be above `WAIVED`, below `fee`, and its share above zero.
+    function allowDiscount(uint16 bps) external onlyOwner {
+        if (bps == 0 || bps >= WHOLE) revert DiscountOutOfRange(bps);
+        ReferralSplitterStorage storage $ = _s();
+        if (_isAllowed($.discounts, bps)) revert DiscountAlreadyAllowed(bps);
+        if ($.discounts.length == MAX_DISCOUNTS) revert TooManyDiscounts();
+        _validPrice($, bps);
+        $.discounts.push(bps);
+        emit DiscountAllowed(bps);
+    }
+
+    /// @notice Stops binds paying the discount `bps`.
+    function disallowDiscount(uint16 bps) external onlyOwner {
+        uint16[] storage list = _s().discounts;
+        uint256 last = list.length;
+        for (uint256 i = 0; i < last; ++i) {
+            if (list[i] == bps) {
+                list[i] = list[last - 1];
+                list.pop();
+                emit DiscountDisallowed(bps);
+                return;
+            }
+        }
+        revert DiscountNotAllowed(bps);
     }
 
     function _setTreasury(address treasury_) private {
@@ -198,7 +264,12 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
     ) external payable returns (bytes4) {
         if (msg.sender != address(REGISTRY)) revert NotRegistry(msg.sender);
         uint256 listed = _s().fee;
-        if (msg.value != listed && msg.value != WAIVED) revert WrongBindFee(listed, msg.value);
+        uint16 discount;
+        if (msg.value != listed && msg.value != WAIVED) {
+            discount = _discountPricedAt(listed, msg.value);
+            if (discount == 0) revert WrongBindFee(listed, msg.value);
+            _validPrice(_s(), discount);
+        }
         if (feeData.length != 0 && feeData.length != 64) revert BadFeeData(feeData.length);
 
         (bytes32 referrerPlatformId, bytes32 referrerNode) =
@@ -225,8 +296,40 @@ contract ReferralSplitterV2 is IBindFeeReceiver, Initializable, UUPSUpgradeable,
             share,
             outcome
         );
+        if (discount != 0) emit DiscountedBind(sessionId, discount);
         _payTreasury(outcome == Outcome.Paid ? msg.value - share : msg.value);
         return IBindFeeReceiver.onBindFee.selector;
+    }
+
+    /// @dev The allowed discount whose price at `listed` is `paid`, or 0 for none. Reads at most `MAX_DISCOUNTS`.
+    function _discountPricedAt(uint256 listed, uint256 paid) private view returns (uint16) {
+        uint16[] memory list = _s().discounts;
+        for (uint256 i = 0; i < list.length; ++i) {
+            if (_priceOf(listed, list[i]) == paid) return list[i];
+        }
+        return 0;
+    }
+
+    function _isAllowed(uint16[] storage list, uint16 bps) private view returns (bool) {
+        for (uint256 i = 0; i < list.length; ++i) {
+            if (list[i] == bps) return true;
+        }
+        return false;
+    }
+
+    /// @dev The price of `bps` at the current fee, reverting where a bind could not pay it: at or below `WAIVED`,
+    ///      at or above `fee`, or with a share that rounds to zero. `allowDiscount`, `priceOf` and `onBindFee` all
+    ///      call it, so the view never quotes a price the bind refuses.
+    function _validPrice(ReferralSplitterStorage storage $, uint16 bps) private view returns (uint256 price) {
+        price = _priceOf($.fee, bps);
+        if (price <= WAIVED) revert DiscountPriceNotAboveWaived(bps, price);
+        if (price >= $.fee) revert DiscountPriceNotBelowFee(bps, price);
+        if (price * $.shareBps / WHOLE == 0) revert DiscountShareIsZero(bps, price);
+    }
+
+    /// @dev The one price formula, under `_validPrice` and the bind's match.
+    function _priceOf(uint256 listed, uint16 bps) private pure returns (uint256) {
+        return Math.mulDiv(listed, bps, WHOLE, Math.Rounding.Ceil);
     }
 
     /// @dev Deposits the share unless the binder holds the referrer's node or the
