@@ -101,6 +101,7 @@ ABIS=(
     "IdentityRegistry:IdentityRegistry"
     "HandleResolver:HandleResolver"
     "HandleEscrow:HandleEscrow"
+    "IHandleEscrowLegacyEvents:IHandleEscrowLegacyEvents"
     "ReferralSplitter:ReferralSplitter"
     "ReferralSplitterV2:ReferralSplitterV2"
     "LibidFactory:LibidFactory"
