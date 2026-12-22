@@ -79,11 +79,13 @@ pub const COVERED: &[(&str, &str)] = &[
     ("SessionRules", "SessionRules"),
 ];
 
-/// The test stand-ins the `testing` feature embeds, as in [`COVERED`]. Keep
+/// What only the `testing` feature embeds, as in [`COVERED`]. Keep
 /// in sync with `TESTING_ARTIFACTS` in `scripts/vendor-artifacts.sh`.
 #[cfg(feature = "testing")]
-pub const TESTING_COVERED: &[(&str, &str)] =
-    &[("StubPlatformVerifier", "StubPlatformVerifier")];
+pub const TESTING_COVERED: &[(&str, &str)] = &[
+    ("StubPlatformVerifier", "StubPlatformVerifier"),
+    ("ERC7913WebAuthnVerifier", "ERC7913WebAuthnVerifier"),
+];
 
 enum Source {
     Embedded,

@@ -13,7 +13,8 @@ categories = ["cryptography::cryptocurrencies"]
 include = ["src/**", "artifacts/**", "artifacts-testing/**", "abi/**", "README.md"]
 
 [features]
-# Embeds `StubPlatformVerifier` and exposes `testing`, for consumers' tests.
+# Embeds `StubPlatformVerifier` and `ERC7913WebAuthnVerifier` and exposes
+# `testing`, for consumers' tests.
 testing = []
 
 [dependencies]
@@ -44,6 +45,10 @@ alloy = { version = "2", features = [
     "provider-anvil-api",
     "signer-local",
 ] }
+# A passkey's assertion, for the wallet gas suite.
+base64 = "0.22"
+p256 = "0.13"
+sha2 = "0.10"
 # Path-only, so `cargo publish` drops it. Pins `PlatformVerifier::notarizes`
 # and the profile windows to the generated table.
 libid-profiles = { path = "../profiles" }

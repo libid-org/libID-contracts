@@ -241,22 +241,103 @@ alloy::sol! {
     }
 }
 
+/// A session key and how it signs a hash.
+type Signer = (Bytes, Box<dyn Fn(&B256) -> Bytes>);
+
+/// An ECDSA session key.
+fn ecdsa() -> Signer {
+    use alloy::signers::{
+        local::PrivateKeySigner,
+        SignerSync,
+    };
+    let signer = PrivateKeySigner::random();
+    let key = signer.address().to_vec().into();
+    let sign = move |hash: &B256| signer.sign_hash_sync(hash).unwrap().as_bytes().into();
+    (key, Box::new(sign))
+}
+
+/// A passkey behind the ERC-7913 `verifier`: its assertion has the hash as its
+/// challenge, with the user present and verified.
+fn passkey(verifier: Address) -> Signer {
+    use alloy::sol_types::SolValue;
+    use base64::prelude::*;
+    use p256::ecdsa::{
+        signature::Signer as _,
+        Signature,
+        SigningKey,
+    };
+    use sha2::{
+        Digest,
+        Sha256,
+    };
+    let signer = SigningKey::from_slice(&[7; 32]).unwrap();
+    let point = signer.verifying_key().to_encoded_point(false);
+    let key = [verifier.as_slice(), &point.as_bytes()[1..]]
+        .concat()
+        .into();
+    let sign = move |hash: &B256| {
+        let mut authenticator = [0; 37];
+        authenticator[32] = 0x05;
+        let challenge = BASE64_URL_SAFE_NO_PAD.encode(hash);
+        let client = format!(r#"{{"type":"webauthn.get","challenge":"{challenge}"}}"#);
+        let signed = [&authenticator[..], &Sha256::digest(&client)].concat();
+        let signature: Signature = signer.sign(&signed);
+        let signature = signature.normalize_s().unwrap_or(signature);
+        let (r, s) = signature.split_bytes();
+        let (r, s) = (B256::from_slice(&r), B256::from_slice(&s));
+        let (challenge_at, type_at) = (U256::from(23), U256::from(1));
+        let authenticator = Bytes::from(authenticator);
+        (r, s, challenge_at, type_at, authenticator, client)
+            .abi_encode_params()
+            .into()
+    };
+    (key, Box::new(sign))
+}
+
 /// A batch two admin ECDSA keys sign costs its run with dummy signatures,
 /// plus the second signer's `verify` and `verify_tail`, to within a few gas,
 /// calldata aside.
 #[tokio::test]
 async fn a_signed_batch_costs_its_dummy_run_and_what_gas_adds() {
+    let (dummy, real) = dummy_and_signed(false).await;
+    let gas = WalletGas::vendored();
+    let quoted = dummy + gas.verify(KeyKind::Ecdsa) + gas.verify_tail();
+    // Within a few gas of the forge runs': one gas less here.
+    assert!(
+        real <= quoted && quoted - real < 16,
+        "{real} against {quoted}"
+    );
+}
+
+/// A dummy passkey assertion over another challenge fails before its P-256
+/// check, so a batch a passkey signs first adds its `verify` too: with only the
+/// further signer's, the quote is short.
+#[tokio::test]
+async fn a_passkey_first_batch_adds_its_first_signer_s_verify() {
+    let (dummy, real) = dummy_and_signed(true).await;
+    let gas = WalletGas::vendored();
+    let further = dummy + gas.verify(KeyKind::Ecdsa) + gas.verify_tail();
+    let quoted = further + gas.verify(KeyKind::WebAuthn);
+    assert!(
+        further < real && real <= quoted,
+        "{real} against {further} and {quoted}"
+    );
+}
+
+/// The gas of a batch two admin keys sign, an ECDSA one second and first
+/// unless `passkey_first`, less the transaction's base and calldata cost: with
+/// their signatures over another hash, which the wallet refuses, then over its
+/// own.
+async fn dummy_and_signed(passkey_first: bool) -> (u64, u64) {
     use alloy::{
         providers::PendingTransactionBuilder,
         rpc::types::TransactionRequest,
-        signers::{
-            local::PrivateKeySigner,
-            SignerSync,
-        },
     };
+    use libid_contracts::deploy::deploy_contract;
     let provider = ProviderBuilder::new().connect_anvil_with_wallet();
     let owner = provider.get_accounts().await.unwrap()[0];
-    let stack = deploy_wallet_stack(&provider, &Artifacts::embedded(), owner)
+    let artifacts = Artifacts::embedded();
+    let stack = deploy_wallet_stack(&provider, &artifacts, owner)
         .await
         .unwrap();
     let factory = WalletFactory::new(stack.factory, &provider);
@@ -267,7 +348,14 @@ async fn a_signed_batch_costs_its_dummy_run_and_what_gas_adds() {
     create.send().await.unwrap().get_receipt().await.unwrap();
 
     let account = IWebWallet::new(wallet, &provider);
-    let signers = [PrivateKeySigner::random(), PrivateKeySigner::random()];
+    let first = if passkey_first {
+        let name = "ERC7913WebAuthnVerifier";
+        let code = artifacts.bytecode(name).unwrap();
+        passkey(deploy_contract(&provider, code, name).await.unwrap())
+    } else {
+        ecdsa()
+    };
+    let signers = [first, ecdsa()];
     let identity = keccak256([stack.platform, id_node].concat());
     let admin = Policy {
         admin: true,
@@ -276,9 +364,8 @@ async fn a_signed_batch_costs_its_dummy_run_and_what_gas_adds() {
     provider.anvil_impersonate_account(wallet).await.unwrap();
     provider.anvil_set_balance(wallet, FEE).await.unwrap();
     // The impersonated wallet has no key: the node signs its calls.
-    for signer in &signers {
-        let key = Bytes::from(signer.address().to_vec());
-        let add = account.addSession(identity, key, admin.clone());
+    for (key, _) in &signers {
+        let add = account.addSession(identity, key.clone(), admin.clone());
         let tx = TransactionRequest::default()
             .from(wallet)
             .to(wallet)
@@ -315,9 +402,9 @@ async fn a_signed_batch_costs_its_dummy_run_and_what_gas_adds() {
     let run = |hash: B256| {
         let signatures = signers
             .iter()
-            .map(|signer| SessionSignature {
-                key: signer.address().to_vec().into(),
-                signature: signer.sign_hash_sync(&hash).unwrap().as_bytes().into(),
+            .map(|(key, sign)| SessionSignature {
+                key: key.clone(),
+                signature: sign(&hash),
             })
             .collect();
         let data = message.authorized_data(ExecuteAuthorization {
@@ -338,11 +425,5 @@ async fn a_signed_batch_costs_its_dummy_run_and_what_gas_adds() {
     let (unsigned, dummy) = run(B256::ZERO).await;
     let (signed, real) = run(digest).await;
     assert!(!unsigned && signed);
-    let gas = WalletGas::vendored();
-    let quoted = dummy + gas.verify(KeyKind::Ecdsa) + gas.verify_tail();
-    // Within a few gas of the forge runs': one gas less here.
-    assert!(
-        real <= quoted && quoted - real < 16,
-        "{real} against {quoted}"
-    );
+    (dummy, real)
 }

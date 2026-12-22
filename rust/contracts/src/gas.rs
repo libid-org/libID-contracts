@@ -69,8 +69,10 @@ impl WalletGas {
         })
     }
 
-    /// One more valid signature by a key of `kind`, its verifier cold:
-    /// its iteration of `_verify`'s signature loop.
+    /// One valid signature by a key of `kind`, its verifier cold: its
+    /// iteration of `_verify`'s signature loop. A dummy run stops in the first
+    /// signer's, and runs it in full only for an ECDSA key: add this for each
+    /// further signer, and for a first one of another kind.
     pub fn verify(&self, kind: KeyKind) -> u64 {
         match kind {
             KeyKind::Ecdsa => self.ecdsa,
@@ -88,7 +90,9 @@ impl WalletGas {
 
     /// The rules check of a batch of `n_calls` below quorum, as measured: a
     /// native refund's first spend, and for each further call a 68-byte
-    /// ERC-20 `transfer`'s first spend with its depth-4 scope proof.
+    /// ERC-20 `transfer`'s first spend, each with a depth-4 scope proof. That
+    /// is the largest shape it covers: a call of more than 68 bytes, or a proof
+    /// of more than 4 nodes, can cost more.
     pub fn rules(&self, n_calls: u64) -> u64 {
         let more = self
             .rules_per_call

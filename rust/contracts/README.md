@@ -198,12 +198,16 @@ Other entry points:
   unless it is `authorized_data` of the result byte for byte.
 - `gas::WalletGas` — what a simulation of a batch with dummy signatures
   leaves out: `verify(KeyKind)` per further signer, its iteration of the
-  wallet's signature loop, `verify_tail()` once, the run after a valid
-  signature check less the dummy run's revert, and `rules(n_calls)`, the
-  rules check below quorum as measured (a native refund, then a 68-byte
-  ERC-20 `transfer` with a depth-4 scope proof per further call, each a first
-  spend; a deeper proof or a larger call costs more), and `call_overhead()`,
-  the wallet's `CALL_OVERHEAD`, from the wallet's gas snapshot. A simulation
+  wallet's signature loop, and for the first signer too unless its key is
+  ECDSA (a dummy passkey assertion over another challenge fails before the
+  P-256 precompile runs, and so does a P-256 signature out of range),
+  `verify_tail()` once, the run after a valid signature check less the dummy
+  run's revert, and `rules(n_calls)`, the rules check below quorum as measured
+  (a native refund, then a 68-byte ERC-20 `transfer` per further call, each a
+  first spend with a depth-4 scope proof), and `call_overhead()`, the wallet's
+  `CALL_OVERHEAD`, from the wallet's gas snapshot. `rules` covers calls of up
+  to 68 bytes with scope proofs of up to 4 nodes: refuse a larger call or a
+  deeper proof below quorum, or add its cost yourself. A simulation
   does not guarantee the refund: state can change between it and the block,
   so a relayer bounds what a failed batch can cost it, for example by
   booking the loss as a debt of the wallet's genesis identity.
@@ -300,8 +304,8 @@ checks no proof, and adds `testing::{deploy_stub_platform_verifier,
 stub_payload, StubPayload, StubPlatformVerifier}`, so a consumer's tests can
 bind through `IdentityRegistry` without a ceremony. `deploy_wallet_stack`
 deploys the wallet stack on it to an anvil node, with EntryPoint v0.9 at its
-canonical address. Enable it in
-`[dev-dependencies]` only.
+canonical address. It also embeds OpenZeppelin's `ERC7913WebAuthnVerifier`,
+for a wallet with a passkey session. Enable it in `[dev-dependencies]` only.
 
 ## Testing
 

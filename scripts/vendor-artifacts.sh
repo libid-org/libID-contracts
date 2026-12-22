@@ -80,6 +80,8 @@ ARTIFACTS=(
 TESTING_ARTIFACTS=(
     # identity: stands in for a Platform Verifier's proof check
     "StubPlatformVerifier:StubPlatformVerifier"
+    # wallet: checks a passkey session key's signature
+    "ERC7913WebAuthnVerifier:ERC7913WebAuthnVerifier"
 )
 
 # "<File>:<Contract>" for every ABI the bindings in rust/contracts/src/bindings
