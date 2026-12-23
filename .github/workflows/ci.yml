@@ -159,6 +159,9 @@ jobs:
         with:
           version: ${{ env.FOUNDRY_VERSION }}
 
+      - name: vendor-circuit-verifiers.sh release checks
+        run: ./scripts/vendor-circuit-verifiers-test.sh
+
       # The generators read the platform table the pinned release ships.
       - name: Vendor the circuits release
         run: ./scripts/vendor-circuit-verifiers.sh
