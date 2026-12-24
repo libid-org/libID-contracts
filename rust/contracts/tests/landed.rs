@@ -552,13 +552,16 @@ async fn a_payment_whose_answer_is_lost_is_sent_once() {
             &provider,
             payer
         );
+        // The node mines a send only after it has answered it.
+        let node = ProviderBuilder::new().connect_http(anvil.endpoint_url());
+        node.anvil_mine(Some(1), None).await.expect("mine");
         assert_eq!(
-            provider.get_balance(SOMEONE).await.expect("balance"),
+            node.get_balance(SOMEONE).await.expect("balance"),
             U256::from(7),
             "{lost:?}"
         );
         assert_eq!(
-            provider.get_transaction_count(payer).await.expect("nonce"),
+            node.get_transaction_count(payer).await.expect("nonce"),
             1,
             "{lost:?}"
         );
