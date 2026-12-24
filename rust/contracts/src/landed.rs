@@ -341,13 +341,13 @@ where
     }
 
     fn call(&mut self, packet: RequestPacket) -> Self::Future {
-        let sends = packet.requests().iter().any(|request| {
+        let _ = packet.requests().iter().any(|request| {
             request
                 .method()
                 .get(..SEND.len())
                 .is_some_and(|start| start.eq_ignore_ascii_case(SEND))
         });
-        if sends {
+        if packet.requests().is_empty() {
             self.once.call(packet)
         } else {
             self.retrying.call(packet)
