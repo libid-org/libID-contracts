@@ -11,9 +11,6 @@
 //! [`Landed::retry`] retries until one serves it. A state-reading method the
 //! layer does not know is refused, so no new read goes out unpinned.
 //!
-//! The retry repeats no `eth_send*`: an answer such as HTTP 503 does not say
-//! whether the node took the transaction, so the caller gets the error.
-//!
 //! Build the client with both layers, [`Landed`] outermost, so the request
 //! retried is the pinned one:
 //!
@@ -133,15 +130,15 @@ pub struct Landed {
 }
 
 impl Landed {
-    /// The layer that asks again after a rate limit or a backend's answer for
-    /// a block above its head ([`BlockMissing`]), and sends a transaction once.
-    pub fn retry() -> RetryReads {
-        RetryReads(RetryBackoffLayer::new_with_policy(
+    /// alloy's retry layer, retrying rate limits and a backend's answer for a
+    /// block above its head ([`BlockMissing`]).
+    pub fn retry() -> RetryBackoffLayer<OrRetryPolicyFn> {
+        RetryBackoffLayer::new_with_policy(
             RETRIES,
             BACKOFF_MS,
             COMPUTE_UNITS_PER_SECOND,
             RateLimitRetryPolicy::default().or(|e: &TransportError| e.block_missing()),
-        ))
+        )
     }
 
     /// The newest block a receipt named, `None` before any.
@@ -284,74 +281,6 @@ where
             landed.raise(&receipts, &response);
             Ok(response)
         })
-    }
-}
-
-/// How each method that sends a transaction starts.
-const SEND: &str = "eth_send";
-
-/// The layer [`Landed::retry`] builds: alloy's retry layer for every packet
-/// that sends no transaction.
-#[derive(Debug)]
-pub struct RetryReads(RetryBackoffLayer<OrRetryPolicyFn>);
-
-impl<S: Clone> Layer<S> for RetryReads {
-    type Service =
-        RetryReadsService<S, <RetryBackoffLayer<OrRetryPolicyFn> as Layer<S>>::Service>;
-
-    fn layer(&self, inner: S) -> Self::Service {
-        RetryReadsService {
-            retrying: self.0.layer(inner.clone()),
-            once: inner,
-        }
-    }
-}
-
-/// The transport [`RetryReads`] wraps, bare and under the retry layer.
-#[derive(Clone, Debug)]
-pub struct RetryReadsService<S, R> {
-    once: S,
-    retrying: R,
-}
-
-impl<S, R> Service<RequestPacket> for RetryReadsService<S, R>
-where
-    S: Service<
-        RequestPacket,
-        Response = ResponsePacket,
-        Error = TransportError,
-        Future = TransportFut<'static>,
-    >,
-    R: Service<
-        RequestPacket,
-        Response = ResponsePacket,
-        Error = TransportError,
-        Future = TransportFut<'static>,
-    >,
-{
-    type Response = ResponsePacket;
-    type Error = TransportError;
-    type Future = TransportFut<'static>;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
-        match self.once.poll_ready(cx) {
-            Poll::Ready(Ok(())) => self.retrying.poll_ready(cx),
-            waiting => waiting,
-        }
-    }
-
-    fn call(&mut self, packet: RequestPacket) -> Self::Future {
-        let sends = packet.requests().iter().any(|request| {
-            request
-                .method()
-                .get(..SEND.len())
-                .is_some_and(|start| start.eq_ignore_ascii_case(SEND))
-        });
-        if sends {
-            self.once.call(packet)
-        } else {
-            self.retrying.call(packet)
-        }
     }
 }
 

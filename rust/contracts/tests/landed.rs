@@ -544,14 +544,17 @@ async fn a_payment_whose_answer_is_lost_is_sent_once() {
             .layer(Losing(lost))
             .http(anvil.endpoint_url());
         let provider = ProviderBuilder::new().wallet(key).connect_client(client);
-        let paid = send_once!(
-            RawCallBuilder::new_raw(&provider, Bytes::new())
-                .to(SOMEONE)
-                .value(U256::from(7)),
-            "payment",
-            &provider,
-            payer
-        );
+        let paid = async {
+            send_once!(
+                RawCallBuilder::new_raw(&provider, Bytes::new())
+                    .to(SOMEONE)
+                    .value(U256::from(7)),
+                "payment",
+                &provider,
+                payer
+            )
+        }
+        .await;
         assert_eq!(
             provider.get_balance(SOMEONE).await.expect("balance"),
             U256::from(7),

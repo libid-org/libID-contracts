@@ -45,28 +45,48 @@ use crate::{
 /// `send_once!(contract.doSomething(args), "label", provider, sender)?;`
 #[macro_export]
 macro_rules! send_once {
-    ($call_expr:expr, $label:expr, $provider:expr, $sender:expr) => {
-        match alloy::providers::Provider::get_transaction_count($provider, $sender).await
-        {
-            Err(e) => Err($crate::Error::Rpc {
-                detail: format!("{} failed to fetch nonce: {e}", $label),
-            }),
-            Ok(nonce) => match ($call_expr).nonce(nonce).send().await {
-                Err(e) => Err($crate::Error::Rpc {
-                    detail: format!("{} send failed: {e}", $label),
-                }),
-                Ok(pending) => pending
-                    .get_receipt()
+    ($call_expr:expr, $label:expr, $provider:expr, $sender:expr) => {{
+        const MAX_RETRIES: u32 = 3;
+        let mut result: $crate::Result<alloy::rpc::types::TransactionReceipt> =
+            Err($crate::Error::Rpc {
+                detail: "unreachable".into(),
+            });
+        for attempt in 0..MAX_RETRIES {
+            let nonce =
+                alloy::providers::Provider::get_transaction_count($provider, $sender)
                     .await
                     .map_err(|e| $crate::Error::Rpc {
-                        detail: format!("{} confirmation failed: {e}", $label),
-                    })
-                    .and_then(|receipt| {
-                        $crate::deploy::Mined::succeeded(receipt, &$label)
-                    }),
-            },
+                        detail: format!("{} failed to fetch nonce: {e}", $label),
+                    })?;
+            match ($call_expr).nonce(nonce).send().await {
+                Ok(pending) => {
+                    result = pending
+                        .get_receipt()
+                        .await
+                        .map_err(|e| $crate::Error::Rpc {
+                            detail: format!("{} confirmation failed: {e}", $label),
+                        })
+                        .and_then(|receipt| {
+                            $crate::deploy::Mined::succeeded(receipt, &$label)
+                        });
+                    break;
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    let next_attempt = attempt.saturating_add(1);
+                    if msg.contains("nonce too low") && next_attempt < MAX_RETRIES {
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        continue;
+                    }
+                    result = Err($crate::Error::Rpc {
+                        detail: format!("{} send failed: {e}", $label),
+                    });
+                    break;
+                }
+            }
         }
-    };
+        result
+    }};
 }
 
 /// [`send_once!`](crate::send_once) under its former name.

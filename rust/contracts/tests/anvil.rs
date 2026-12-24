@@ -368,14 +368,17 @@ async fn a_mined_revert_is_an_error() {
 
     // A gas limit skips the estimate that would refuse the call before
     // sending: 30k pays for the calldata, not for the upgrade.
-    let sent = send_once!(
-        IUUPSUpgradeable::new(proxy, &provider)
-            .upgradeToAndCall(new_impl, Bytes::new())
-            .gas(30_000),
-        "NotaryService.upgradeToAndCall",
-        &provider,
-        deployer
-    );
+    let sent = async {
+        send_once!(
+            IUUPSUpgradeable::new(proxy, &provider)
+                .upgradeToAndCall(new_impl, Bytes::new())
+                .gas(30_000),
+            "NotaryService.upgradeToAndCall",
+            &provider,
+            deployer
+        )
+    }
+    .await;
     assert!(matches!(sent, Err(Error::Reverted { .. })), "{sent:?}");
     assert_eq!(
         provider
