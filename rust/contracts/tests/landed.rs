@@ -538,10 +538,12 @@ async fn a_payment_whose_answer_is_lost_is_sent_once() {
         let anvil = Anvil::new().spawn();
         let key = PrivateKeySigner::from(anvil.keys()[0].clone());
         let payer = key.address();
+        let sent = Sent::default();
         let client = ClientBuilder::default()
             .layer(Landed::default())
             .layer(Landed::retry())
             .layer(Losing(lost))
+            .layer(Recording(sent.clone()))
             .http(anvil.endpoint_url());
         let provider = ProviderBuilder::new().wallet(key).connect_client(client);
         let paid = send_once!(
@@ -552,6 +554,7 @@ async fn a_payment_whose_answer_is_lost_is_sent_once() {
             &provider,
             payer
         );
+        assert_eq!(sent.blocks("eth_sendRawTransaction").len(), 1, "{lost:?}");
         // The node mines a send only after it has answered it.
         let node = ProviderBuilder::new().connect_http(anvil.endpoint_url());
         node.anvil_mine(Some(1), None).await.expect("mine");
