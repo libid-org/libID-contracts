@@ -489,6 +489,10 @@ jobs:
       - name: publish-crates.sh decisions
         run: ./.github/workflows/scripts/publish-crates-test.sh
 
+      # deploy.yml passes its steps' output through this `redact`.
+      - name: redact.sh replacements
+        run: bash .github/workflows/scripts/redact-test.sh
+
   # ---------------------------------------------------------------------------
   # Release-only jobs from here down. A release is cut by publishing a GitHub
   # Release tagged v<version>; nothing publishes from pushes or PRs.
