@@ -27,6 +27,8 @@ library CeremonyAttestation {
     uint256 internal constant REVEALED_HEAD_LEN = 12;
     /// @dev A commitment: `start`, `end` and the 32-byte commitment.
     uint256 internal constant COMMITMENT_LEN = 40;
+    /// @dev The count before each direction's ranges and before its commitments.
+    uint256 private constant COUNT_LEN = 8;
 
     struct RevealedRange {
         uint32 start;
@@ -107,8 +109,9 @@ library CeremonyAttestation {
         attested.recvTranscriptLength = uint32(_uint(data, at + 44, 4));
         at = HEADER_LEN;
 
-        (attested.sent, at) = _direction(data, at);
-        (attested.received, at) = _direction(data, at);
+        // The received direction, two counts at least, follows the sent one.
+        (attested.sent, at) = _direction(data, at, 2 * COUNT_LEN);
+        (attested.received, at) = _direction(data, at, 0);
 
         if (at != data.length) revert TrailingBytes(data.length - at);
 
@@ -622,13 +625,15 @@ library CeremonyAttestation {
 
     // --- Reading -----------------------------------------------------------
 
-    function _direction(bytes calldata data, uint256 at)
+    /// @dev The direction at `at`, with at least `after_` bytes of the record
+    ///      behind it.
+    function _direction(bytes calldata data, uint256 at, uint256 after_)
         private
         pure
         returns (DirectionBlock memory block_, uint256 next)
     {
-        uint256 count = _count(data, at, REVEALED_HEAD_LEN);
-        at += 8;
+        uint256 count = _count(data, at, REVEALED_HEAD_LEN, COUNT_LEN + after_);
+        at += COUNT_LEN;
         block_.revealed = new RevealedRange[](count);
         for (uint256 i = 0; i < count; ++i) {
             uint32 start = uint32(_uint(data, at, 4));
@@ -644,8 +649,8 @@ library CeremonyAttestation {
             at += len;
         }
 
-        count = _count(data, at, COMMITMENT_LEN);
-        at += 8;
+        count = _count(data, at, COMMITMENT_LEN, after_);
+        at += COUNT_LEN;
         block_.commitments = new RangeCommitment[](count);
         for (uint256 i = 0; i < count; ++i) {
             block_.commitments[i] = RangeCommitment({
@@ -659,12 +664,18 @@ library CeremonyAttestation {
     }
 
     /// @dev The eight-byte count at `at`, the encoder's `Vec` length, of
-    ///      entries at least `entryLen` bytes each. A count the bytes after it
-    ///      cannot hold is `Truncated` before any entry is allocated.
-    function _count(bytes calldata data, uint256 at, uint256 entryLen) private pure returns (uint256 count) {
-        count = _uint(data, at, 8);
-        // `_uint` refused `at + 8 > data.length`, so the subtraction holds.
-        if (count > (data.length - at - 8) / entryLen) revert Truncated();
+    ///      entries at least `entryLen` bytes each, with at least `after_` bytes
+    ///      behind the last. A count that leaves no room for what follows it is
+    ///      `Truncated` before any entry is allocated.
+    function _count(bytes calldata data, uint256 at, uint256 entryLen, uint256 after_)
+        private
+        pure
+        returns (uint256 count)
+    {
+        count = _uint(data, at, COUNT_LEN);
+        // `_uint` refused `at + COUNT_LEN > data.length`, so the subtraction holds.
+        uint256 left = data.length - at - COUNT_LEN;
+        if (left < after_ || count > (left - after_) / entryLen) revert Truncated();
     }
 
     function _bytes32(bytes calldata data, uint256 at) private pure returns (bytes32 out) {

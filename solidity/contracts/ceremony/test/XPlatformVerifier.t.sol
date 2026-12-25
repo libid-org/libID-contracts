@@ -1713,6 +1713,34 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         this.run{value: quote}(s);
     }
 
+    /// @dev A header name holds RFC 9110 token characters alone, on both requests.
+    ///      Break: leave the `TCHAR` test out of `_field`.
+    function test_rejectsAHeaderNameWithAByteNoNameHolds() public {
+        bytes memory others = hex"000b0c1f7f80ff222c3b28402f5b";
+        for (uint256 i = 0; i < others.length; ++i) {
+            bytes memory line = abi.encodePacked("x-a", others[i], "b: 1\r\n");
+            TlsNotaryVerifierBase.TlsNotaryProof memory s = _payloadWithHeaders(abi.encodePacked(TOKEN_HEADERS, line));
+            vm.expectRevert(TlsNotaryVerifierBase.WrongTokenRequestHead.selector);
+            this.run{value: quote}(s);
+
+            s = _payload();
+            s.identitySession = _identityAttestation("2244994945", "Alice_1", string(line));
+            vm.expectRevert(TlsNotaryVerifierBase.WrongIdentityRequestHead.selector);
+            this.run{value: quote}(s);
+        }
+    }
+
+    /// @dev Break: clear any bit of `TCHAR`.
+    function test_acceptsAHeaderNameOfEveryTokenCharacter() public {
+        bytes memory line = "!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz: 1\r\n";
+        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payloadWithHeaders(abi.encodePacked(TOKEN_HEADERS, line));
+        this.run{value: quote}(s);
+
+        s = _payload();
+        s.identitySession = _identityAttestation("2244994945", "Alice_1", string(line));
+        this.run{value: quote}(s);
+    }
+
     /// @dev A required header in spellings HTTP reads alike: case, colon spacing,
     ///      a tab before the value.
     function test_acceptsARequiredHeaderInAnotherSpelling() public {

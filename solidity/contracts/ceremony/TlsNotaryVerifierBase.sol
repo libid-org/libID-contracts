@@ -36,6 +36,10 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
     bytes32 private constant LENGTH_HEADER = keccak256("content-length");
     bytes32 private constant AUTHORIZATION = keccak256("authorization");
 
+    /// @dev Bit `c` is set for each character `c` a header name may hold, RFC
+    ///      9110's `tchar`: letters, digits and ``!#$%&'*+-.^_`|~``.
+    uint256 private constant TCHAR = 0x57ffffffc7fffffe03ff6cfa00000000;
+
     /// @dev What frames the committed bearer in the token response, telling it
     ///      apart from other hidden values such as `refresh_token`
     ///      (REQ-PLAT-57, REQ-PLAT-58).
@@ -351,7 +355,7 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
     /// @dev Checks header line `head[from:to]` and records it in `state`.
     // forge-lint: disable-next-item(incorrect-shift)
     function _headerLine(bytes memory head, uint256 from, uint256 to, Head memory state) private pure {
-        (bool isHeader, bytes memory name, uint256 valueStart, uint256 valueEnd) = _field(head, from, to);
+        (bool isHeader, bytes memory name, uint256 valueStart, uint256 valueEnd) = _field(head, from, to, state.strict);
         if (!isHeader) {
             if (state.strict) revert WrongTokenRequestHead();
             return;
@@ -395,7 +399,8 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
     ///      the value as offsets, optional whitespace
     ///      trimmed. No colon or an empty name returns `isHeader` false: the
     ///      token head refuses it; the identity head leaves it to the platform.
-    function _field(bytes memory data, uint256 from, uint256 to)
+    ///      Both refuse a name that holds any other byte outside `TCHAR`.
+    function _field(bytes memory data, uint256 from, uint256 to, bool strict)
         private
         pure
         returns (bool isHeader, bytes memory name, uint256 valueStart, uint256 valueEnd)
@@ -408,6 +413,7 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
         // The name lowercased, `_` read as `-`, every space and tab dropped
         // (REQ-PLAT-56A, REQ-COMMON-39B). In place: the write index never
         // passes the read index, which stays below `name.length`.
+        bool other;
         assembly ("memory-safe") {
             let p := add(name, 0x20)
             let len := mload(name)
@@ -415,6 +421,7 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
             for { let i := 0 } lt(i, len) { i := add(i, 1) } {
                 let c := byte(0, mload(add(p, i)))
                 if iszero(or(eq(c, 0x20), eq(c, 0x09))) {
+                    if iszero(and(shr(c, TCHAR), 1)) { other := 1 }
                     if and(gt(c, 0x40), lt(c, 0x5b)) { c := add(c, 0x20) }
                     if eq(c, 0x5f) { c := 0x2d }
                     mstore8(add(p, kept), c)
@@ -423,6 +430,7 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
             }
             mstore(name, kept)
         }
+        if (other) _wrongHead(strict);
         if (name.length == 0) return (false, name, 0, 0);
         isHeader = true;
         valueStart = colon + 1;

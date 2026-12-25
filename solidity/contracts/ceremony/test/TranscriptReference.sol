@@ -747,7 +747,7 @@ library RefTranscript {
         returns (uint256, bool, uint256)
     {
         (bool isHeader, bytes memory name, bytes memory value) = _field(line);
-        if (!isHeader) revert WrongTokenRequestHead();
+        if (!isHeader || !_isToken(name)) revert WrongTokenRequestHead();
 
         if (_indexOfLine(CeremonyProfile.FORBIDDEN_REQUEST_HEADERS, name) != type(uint256).max) {
             revert ForbiddenRequestHeader(name);
@@ -792,6 +792,19 @@ library RefTranscript {
         value = _slice(line, start, end);
     }
 
+    /// Whether `name`, lowercased, holds only what RFC 9110 lets a header name hold.
+    function _isToken(bytes memory name) private pure returns (bool) {
+        bytes memory allowed = "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyz";
+        for (uint256 i = 0; i < name.length; ++i) {
+            uint256 k;
+            while (k < allowed.length && allowed[k] != name[i]) {
+                ++k;
+            }
+            if (k == allowed.length) return false;
+        }
+        return true;
+    }
+
     function _indexOfName(bytes memory block_, bytes memory name) private pure returns (uint256 index) {
         uint256 from;
         while (from <= block_.length) {
@@ -820,6 +833,7 @@ library RefTranscript {
             uint256 to = _lineEnd(revealed, from);
             if (to > from) {
                 (bool isHeader, bytes memory name, bytes memory value) = _field(_slice(revealed, from, to));
+                if (isHeader && !_isToken(name)) revert WrongIdentityRequestHead();
                 if (
                     isHeader && !_equal(name, AUTHORIZATION)
                         && _indexOfLine(CeremonyProfile.FORBIDDEN_REQUEST_HEADERS, name) != type(uint256).max

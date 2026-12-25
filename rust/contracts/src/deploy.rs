@@ -253,26 +253,22 @@ pub async fn deploy_behind_proxy<P: Provider, C: SolCall>(
     .await
 }
 
-/// Upgrade a UUPS proxy: deploy `contract`'s current implementation from
-/// `artifacts`, then call `upgradeToAndCall(new_impl, data)` on the proxy.
-/// Returns the new implementation address. `data` is usually empty (state is
-/// already initialized); pass a re-initializer call when the upgrade needs
-/// one.
+/// Upgrade a UUPS proxy: deploy `code`, an implementation of `contract` with
+/// its constructor arguments, then call `upgradeToAndCall(new_impl, data)` on
+/// the proxy. Returns the new implementation address. `contract` is its name
+/// in labels and errors. `data` is usually empty (state is already
+/// initialized); pass a re-initializer call when the upgrade needs one.
 pub async fn upgrade_uups<P: Provider>(
     provider: &P,
-    artifacts: &Artifacts,
+    code: Bytes,
     proxy: Address,
     contract: &str,
     data: Bytes,
     sender: Option<Address>,
 ) -> Result<Address> {
-    let new_impl = deploy_contract_from(
-        provider,
-        artifacts.bytecode(contract)?,
-        &format!("{contract} (new impl)"),
-        sender,
-    )
-    .await?;
+    let new_impl =
+        deploy_contract_from(provider, code, &format!("{contract} (new impl)"), sender)
+            .await?;
     let proxied = IUUPSUpgradeable::new(proxy, provider);
     let label = format!("{contract}.upgradeToAndCall");
     let receipt = match sender {
