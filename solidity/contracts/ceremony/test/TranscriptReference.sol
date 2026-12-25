@@ -641,7 +641,7 @@ library RefTranscript {
         if (data.sent.revealed[0].start != 0) {
             revert RequestLineNotAtOrigin(data.sent.revealed[0].start);
         }
-        if (!_startsWith(data.sent.revealed[0].value, bytes.concat(profile.tokenRequestLine, "HTTP/1.1\r\n"))) {
+        if (!_startsWith(data.sent.revealed[0].value, profile.tokenRequestLine)) {
             revert WrongRequestLine();
         }
 
@@ -690,7 +690,7 @@ library RefTranscript {
                     ? type(uint32).max
                     : data.sent.revealed[0].start);
         }
-        if (!_startsWith(data.sent.revealed[0].value, bytes.concat(profile.identityRequestLine, "HTTP/1.1\r\n"))) {
+        if (!_startsWith(data.sent.revealed[0].value, profile.identityRequestLine)) {
             revert WrongRequestLine();
         }
 

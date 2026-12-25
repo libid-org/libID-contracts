@@ -36,9 +36,6 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
     bytes32 private constant LENGTH_HEADER = keccak256("content-length");
     bytes32 private constant AUTHORIZATION = keccak256("authorization");
 
-    /// @dev What follows a profile's method and path on the request line.
-    bytes private constant REQUEST_LINE_END = "HTTP/1.1\r\n";
-
     /// @dev What frames the committed bearer in the token response, telling it
     ///      apart from other hidden values such as `refresh_token`
     ///      (REQ-PLAT-57, REQ-PLAT-58).
@@ -536,16 +533,11 @@ abstract contract TlsNotaryVerifierBase is IPlatformVerifier, PlatformVerifierBa
     }
 
     /// @dev Range 0 begins the transcript and starts with `line`, the
-    ///      profile's method and path, then `HTTP/1.1` and the CRLF ending the
-    ///      line, so no byte extends the target or the version.
+    ///      profile's whole request line, so no byte extends the target or the
+    ///      version.
     function _requireRequestLine(CeremonyAttestation.DirectionBlock memory sent, bytes memory line) private pure {
         if (sent.revealed.length == 0) revert RequestLineNotAtOrigin(type(uint32).max);
         if (sent.revealed[0].start != 0) revert RequestLineNotAtOrigin(sent.revealed[0].start);
-        if (!_startsWith(sent.revealed[0].value, bytes.concat(line, REQUEST_LINE_END))) revert WrongRequestLine();
-    }
-
-    function _startsWith(bytes memory data, bytes memory prefix) internal pure returns (bool) {
-        if (data.length < prefix.length) return false;
-        return _hash(data, 0, prefix.length) == keccak256(prefix);
+        if (!CeremonyAttestation.startsWith(sent.revealed[0].value, line)) revert WrongRequestLine();
     }
 }

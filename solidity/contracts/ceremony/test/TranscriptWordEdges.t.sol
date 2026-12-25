@@ -345,12 +345,12 @@ contract TranscriptWordEdgesTest is Test {
         pure
         returns (CeremonyAttestation.DirectionBlock memory block_, uint32 length)
     {
-        bytes memory t = bytes.concat(requestLine, "HTTP/1.1");
+        bytes memory t = requestLine;
         uint256 before = r.pick(4);
         for (uint256 i = 0; i < before; ++i) {
-            t = bytes.concat(t, "\r\n", _requestLine(r, lookalikes));
+            t = bytes.concat(t, _requestLine(r, lookalikes), "\r\n");
         }
-        t = bytes.concat(t, "\r\nauthorization: Bearer ");
+        t = bytes.concat(t, "authorization: Bearer ");
         uint256 s = t.length;
         t = bytes.concat(t, Edge.repeat("T", 1 + r.near(40)));
         uint256 e = t.length;
@@ -404,8 +404,7 @@ contract TranscriptWordEdgesTest is Test {
         ];
         for (uint256 i = 0; i < lines.length; ++i) {
             for (uint256 j = 0; j < lines.length; ++j) {
-                bytes memory head =
-                    bytes.concat(CeremonyProfile.X_IDENTITY_REQUEST_LINE, "HTTP/1.1\r\n", lines[i], "\r\n", lines[j]);
+                bytes memory head = bytes.concat(CeremonyProfile.X_IDENTITY_REQUEST_LINE, lines[i], "\r\n", lines[j]);
                 bytes memory t = bytes.concat(head, "\r\nauthorization: Bearer TOKEN\r\n\r\n");
                 uint256 s = head.length + 24;
                 CeremonyAttestation.DirectionBlock memory block_ =
@@ -463,7 +462,7 @@ contract TranscriptWordEdgesTest is Test {
             uint256 j = r.pick(i);
             (lines[i - 1], lines[j]) = (lines[j], lines[i - 1]);
         }
-        request = bytes.concat(p.tokenRequestLine, "HTTP/1.1\r\n", r.padLine());
+        request = bytes.concat(p.tokenRequestLine, r.padLine());
         for (uint256 i = 0; i < n; ++i) {
             request = bytes.concat(request, "\r\n", lines[i]);
         }
@@ -581,7 +580,7 @@ contract TranscriptWordEdgesTest is Test {
                 bytes.concat("x", b, "http", b, "method: a")
             ];
             for (uint256 i = 0; i < lines.length; ++i) {
-                bytes memory head = bytes.concat(CeremonyProfile.X_IDENTITY_REQUEST_LINE, "HTTP/1.1\r\n", lines[i]);
+                bytes memory head = bytes.concat(CeremonyProfile.X_IDENTITY_REQUEST_LINE, lines[i]);
                 bytes memory t = bytes.concat(head, "\r\nauthorization: Bearer TOKEN\r\n\r\n");
                 uint256 s = head.length + 24;
                 data.sent =

@@ -36,8 +36,8 @@ pub struct Session {
     pub authority: &'static str,
     pub method: &'static str,
     pub path: &'static str,
-    /// The request-line prefix the verifier compares byte for byte. The
-    /// trailing space stops `GET /user` from prefixing `GET /users/me`.
+    /// The whole request line the verifier compares byte for byte, its
+    /// `\r\n` included.
     pub request_line: &'static str,
 }
 
@@ -109,7 +109,7 @@ pub const X: Profile = Profile {
             authority: "api.x.com",
             method: "POST",
             path: "/2/oauth2/token",
-            request_line: "POST /2/oauth2/token ",
+            request_line: "POST /2/oauth2/token HTTP/1.1\r\n",
         },
         required_headers: &[
             "host: api.x.com",
@@ -128,7 +128,7 @@ pub const X: Profile = Profile {
             authority: "api.x.com",
             method: "GET",
             path: "/2/users/me",
-            request_line: "GET /2/users/me ",
+            request_line: "GET /2/users/me HTTP/1.1\r\n",
         },
         required_headers: &["host: api.x.com"],
         id_field: "id",
@@ -148,7 +148,7 @@ pub const GITHUB: Profile = Profile {
             authority: "github.com",
             method: "POST",
             path: "/login/oauth/access_token",
-            request_line: "POST /login/oauth/access_token ",
+            request_line: "POST /login/oauth/access_token HTTP/1.1\r\n",
         },
         required_headers: &[
             "host: github.com",
@@ -167,7 +167,7 @@ pub const GITHUB: Profile = Profile {
             authority: "api.github.com",
             method: "GET",
             path: "/user",
-            request_line: "GET /user ",
+            request_line: "GET /user HTTP/1.1\r\n",
         },
         required_headers: &["host: api.github.com"],
         id_field: "id",

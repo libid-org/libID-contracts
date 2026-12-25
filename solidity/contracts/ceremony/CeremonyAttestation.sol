@@ -168,7 +168,7 @@ library CeremonyAttestation {
     ///      every byte past the revealed one is body.
     function responseBody(DirectionBlock memory block_) internal pure returns (DirectionBlock memory body) {
         RevealedRange[] memory revealed = block_.revealed;
-        if (revealed.length == 0 || revealed[0].start != 0 || !_startsWith(revealed[0].value, OK_STATUS)) {
+        if (revealed.length == 0 || revealed[0].start != 0 || !startsWith(revealed[0].value, OK_STATUS)) {
             revert NotOkResponse();
         }
         (uint256 at, uint32 from) = _boundaryEnd(revealed);
@@ -196,17 +196,29 @@ library CeremonyAttestation {
 
     /// @dev The revealed range holding the end of the first revealed
     ///      `\r\n\r\n`, and the transcript offset right after it. The window
-    ///      carries across ranges only where one ends at the next one's start.
+    ///      carries across ranges only where one ends at the next one's start,
+    ///      and is emptied at a gap: no four bytes match before four are read.
     function _boundaryEnd(RevealedRange[] memory revealed) private pure returns (uint256 at, uint32 from) {
-        uint32 window;
-        uint256 run;
+        uint256 window;
         for (uint256 i = 0; i < revealed.length; ++i) {
-            if (i > 0 && revealed[i - 1].end != revealed[i].start) run = 0;
+            if (i > 0 && revealed[i - 1].end != revealed[i].start) window = 0;
             bytes memory v = revealed[i].value;
-            for (uint256 j = 0; j < v.length; ++j) {
-                window = (window << 8) | uint8(v[j]);
-                if (++run >= 4 && window == 0x0d0a0d0a) return (i, revealed[i].start + uint32(j) + 1);
+            uint256 past;
+            // Reads the bytes of `v` alone: `p` stays below `end`.
+            assembly ("memory-safe") {
+                let begin := add(v, 0x20)
+                let end := add(begin, mload(v))
+                for { let p := begin } lt(p, end) { p := add(p, 1) } {
+                    window := and(or(shl(8, window), byte(0, mload(p))), 0xffffffff)
+                    if eq(window, 0x0d0a0d0a) {
+                        past := add(sub(p, begin), 1)
+                        break
+                    }
+                }
             }
+            // `past` is at most the range's length, a `uint32`.
+            // forge-lint: disable-next-line(unsafe-typecast)
+            if (past != 0) return (i, revealed[i].start + uint32(past));
         }
         revert NoResponseBoundary();
     }
@@ -220,8 +232,8 @@ library CeremonyAttestation {
         }
     }
 
-    /// @dev Whether `data` begins with `prefix`.
-    function _startsWith(bytes memory data, bytes memory prefix) private pure returns (bool) {
+    /// @notice Whether `data` begins with `prefix`.
+    function startsWith(bytes memory data, bytes memory prefix) internal pure returns (bool) {
         if (data.length < prefix.length) return false;
         bytes32 head;
         // The first `prefix.length` bytes, in bounds by the check above.

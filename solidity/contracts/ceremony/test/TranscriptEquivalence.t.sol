@@ -657,8 +657,9 @@ library Gen {
         pure
         returns (bytes memory)
     {
-        bytes memory head = chance(r, 98) ? requestLine : mutate(r, requestLine, HEAD_ALPHABET);
-        head = bytes.concat(head, "HTTP/1.1");
+        // Without its CRLF: each line below begins with one, or with another end.
+        bytes memory start = _slice(requestLine, 0, requestLine.length - 2);
+        bytes memory head = chance(r, 98) ? start : mutate(r, start, HEAD_ALPHABET);
 
         // The required lines, in the profile's spelling or another.
         (bytes memory hostLine, bytes memory typeLine) = _requiredLines(required);
@@ -755,8 +756,9 @@ library Gen {
         pure
         returns (CeremonyAttestation.DirectionBlock memory, uint32)
     {
-        bytes memory head = chance(r, 98) ? requestLine : mutate(r, requestLine, HEAD_ALPHABET);
-        head = bytes.concat(head, "HTTP/1.1");
+        // Without its CRLF: each line below begins with one, or with another end.
+        bytes memory start = _slice(requestLine, 0, requestLine.length - 2);
+        bytes memory head = chance(r, 98) ? start : mutate(r, start, HEAD_ALPHABET);
         bytes memory tail = "";
         bool authorizationPlaced;
         uint256 n = 1 + pick(r, 5);
@@ -1242,11 +1244,11 @@ contract TranscriptEquivalenceTest is Test {
     function _identityHeadGas(uint256 lines) private returns (uint256 used) {
         Gen.Rng memory r = Gen.Rng(uint256(keccak256("colonless")));
         RefTranscript.Profile memory p = RefTranscript.x();
-        bytes memory head = bytes.concat(p.identityRequestLine, "HTTP/1.1");
+        bytes memory head = p.identityRequestLine;
         for (uint256 i = 0; i < lines; ++i) {
-            head = bytes.concat(head, "\r\nx");
+            head = bytes.concat(head, "x\r\n");
         }
-        head = bytes.concat(head, "\r\nauthorization: Bearer ");
+        head = bytes.concat(head, "authorization: Bearer ");
         bytes memory t = bytes.concat(head, "TOKENTOKENTOKEN", "\r\naccept: application/json\r\n\r\n");
         CeremonyAttestation.AttestedData memory data;
         data.sent =
