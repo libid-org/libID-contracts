@@ -1724,7 +1724,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             this.run{value: quote}(s);
 
             s = _payload();
-            s.identitySession = _identityAttestation("2244994945", "Alice_1", line);
+            s.identitySession = _identityAttestation("2244994945", "Alice_1", string(line));
             vm.expectRevert(TlsNotaryVerifierBase.WrongIdentityRequestHead.selector);
             this.run{value: quote}(s);
         }
@@ -1737,7 +1737,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         this.run{value: quote}(s);
 
         s = _payload();
-        s.identitySession = _identityAttestation("2244994945", "Alice_1", line);
+        s.identitySession = _identityAttestation("2244994945", "Alice_1", string(line));
         this.run{value: quote}(s);
     }
 
