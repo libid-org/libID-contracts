@@ -180,50 +180,23 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
     }
 
-    /// A token response shaped like the real one:
-    ///   [0,15)  revealed `HTTP/1.1 200 OK`
-    ///   [15,17) the CRLF closing it, committed
-    ///   [17,33) revealed `"access_token":"`
-    ///   [33,45) the committed bearer
-    ///   [45,46) revealed closing quote
-    ///   [46,70) the rest of the JSON, behind another commitment
+    /// A token response shaped like the real one: the head revealed as the
+    /// clients reveal it, then `"access_token":"`, the committed bearer, the
+    /// revealed closing quote and the rest of the JSON behind another
+    /// commitment.
     function _tokenResponse(bool framed) private pure returns (AttestationBuilder.Direction memory received) {
-        bytes memory status = "HTTP/1.1 200 OK";
-        bytes memory prefix = '"access_token":"';
-        uint32 statusEnd = uint32(status.length);
-        uint32 headEnd = 17;
-        uint32 prefixEnd = headEnd + uint32(prefix.length);
-        uint32 bearerEnd = prefixEnd + 12;
-        uint32 quoteEnd = bearerEnd + 1;
-        uint32 total = quoteEnd + 24;
-
+        received.okHead("OK", bytes32(uint256(0x8888)));
         if (framed) {
-            return AttestationBuilder.Direction({
-                revealed: AttestationBuilder.three(
-                    AttestationBuilder.Range({start: 0, value: status}),
-                    AttestationBuilder.Range({start: headEnd, value: prefix}),
-                    AttestationBuilder.Range({start: bearerEnd, value: '"'})
-                ),
-                commitments: AttestationBuilder.three(
-                    AttestationBuilder.Commitment({start: statusEnd, end: headEnd, value: bytes32(uint256(0x8888))}),
-                    AttestationBuilder.Commitment({start: prefixEnd, end: bearerEnd, value: TOKEN_COMMITMENT}),
-                    AttestationBuilder.Commitment({start: quoteEnd, end: total, value: bytes32(uint256(0x9999))})
-                ),
-                length: total
-            });
+            return received.reveal('"access_token":"')
+                .commit("BEARERBEARER", TOKEN_COMMITMENT)
+                .reveal('"')
+                .commit(new bytes(24), bytes32(uint256(0x9999)));
         }
-
-        // Only the status line revealed: an unanchored bearer could be a
+        // Only the head revealed: an unanchored bearer could be a
         // `refresh_token` value (REQ-PLAT-57).
-        return AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: status})),
-            commitments: AttestationBuilder.three(
-                AttestationBuilder.Commitment({start: statusEnd, end: prefixEnd, value: bytes32(uint256(0x8888))}),
-                AttestationBuilder.Commitment({start: prefixEnd, end: bearerEnd, value: TOKEN_COMMITMENT}),
-                AttestationBuilder.Commitment({start: bearerEnd, end: total, value: bytes32(uint256(0x9999))})
-            ),
-            length: total
-        });
+        return received.commit('"access_token":"', bytes32(uint256(0x8888)))
+            .commit("BEARERBEARER", TOKEN_COMMITMENT)
+            .commit(new bytes(25), bytes32(uint256(0x9999)));
     }
 
     /// The identity request: bearer committed, every other byte revealed.
@@ -256,7 +229,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         pure
         returns (AttestationBuilder.Direction memory received)
     {
-        received.commit('HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{"data":{', OTHER)
+        received.okHead("OK\r\ncontent-type: application/json", OTHER)
+            .commit('{"data":{', OTHER)
             .reveal('"id":"')
             .commit(id, ID_COMMITMENT)
             .reveal('"')
@@ -520,7 +494,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     function test_findsTheIdAndHandleByTheirAnchorsNotTheirOrder() public {
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
         AttestationBuilder.Direction memory received;
-        received.commit('HTTP/1.1 200 OK\r\n\r\n{"data":{', OTHER)
+        received.okHead("OK", OTHER)
+            .commit('{"data":{', OTHER)
             .reveal('"username":"')
             .commit("Alice_1", HANDLE_COMMITMENT)
             .reveal('"')
@@ -655,7 +630,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
 
     /// @dev The record carries neither the id nor the handle, in any case.
     function test_theIdentityRecordRevealsNeitherTheIdNorTheHandle() public view {
-        bytes memory attested = vm.parseJsonBytes(vm.readFile(RUST_SESSION), ".identity.attested_data");
+        bytes memory attested = AttestationBuilder.fixtureSession(vm.readFile(RUST_SESSION), ".identity").attestedData;
         assertFalse(AttestationBuilder.contains(attested, "2244994945"), "the id");
         assertFalse(AttestationBuilder.contains(attested, "Alice_1"), "the handle");
         assertFalse(AttestationBuilder.contains(attested, "alice_1"), "the folded handle");
@@ -675,7 +650,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         assertEq(sha256(bytes.concat("2244994945", _blinder(json, ".identity_link_witness.id.blinder"))), id);
         assertEq(sha256(bytes.concat("Alice_1", _blinder(json, ".identity_link_witness.handle.blinder"))), handle);
 
-        CeremonyAttestation.AttestedData memory data = this.decode(vm.parseJsonBytes(json, ".identity.attested_data"));
+        CeremonyAttestation.AttestedData memory data =
+            this.decode(AttestationBuilder.fixtureSession(json, ".identity").attestedData);
         assertEq(CeremonyAttestation.requireFramedCommitment(data.received, '"id":"', '"').commitment, id);
         assertEq(CeremonyAttestation.requireFramedCommitment(data.received, '"username":"', '"').commitment, handle);
     }
@@ -973,7 +949,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
 
     /// The response up to the handle's anchor, honest: the id framed.
     function _upToTheHandle() private pure returns (AttestationBuilder.Direction memory received) {
-        received.commit('HTTP/1.1 200 OK\r\n\r\n{"data":{', OTHER)
+        received.okHead("OK", OTHER)
+            .commit('{"data":{', OTHER)
             .reveal('"id":"')
             .commit("2244994945", ID_COMMITMENT)
             .reveal('"')
@@ -1002,7 +979,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     /// @dev X's id is a JSON string, so its value must end at a quote.
     function test_refusesAnIdWithNoClosingQuote() public {
         AttestationBuilder.Direction memory received;
-        received.commit('HTTP/1.1 200 OK\r\n\r\n{"data":{', OTHER)
+        received.okHead("OK", OTHER)
+            .commit('{"data":{', OTHER)
             .reveal('"id":"')
             .commit("2244994945", ID_COMMITMENT)
             .reveal("',")
@@ -1026,7 +1004,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         bytes[2] memory decoys = [bytes('"name":"x\\"id\\":\\"999\\"y",'), bytes('"bio":"\\"id\\":999,",')];
         for (uint256 i = 0; i < decoys.length; ++i) {
             AttestationBuilder.Direction memory received;
-            received.commit('HTTP/1.1 200 OK\r\n\r\n{"data":{', OTHER)
+            received.okHead("OK", OTHER)
+                .commit('{"data":{', OTHER)
                 .reveal(decoys[i])
                 .commit('"id":"2244994945",', OTHER)
                 .reveal('"username":"')
@@ -1069,7 +1048,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     /// @dev Two id anchors, each framing a commitment, are ambiguous.
     function test_refusesTwoFramedIdCommitments() public {
         AttestationBuilder.Direction memory received;
-        received.commit('HTTP/1.1 200 OK\r\n\r\n{"data":{', OTHER)
+        received.okHead("OK", OTHER)
+            .commit('{"data":{', OTHER)
             .reveal('"id":"')
             .commit("2244994945", ID_COMMITMENT)
             .reveal('"')
@@ -1138,7 +1118,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     /// @dev ASM-PROV-06: the object a framed member belongs to is not checked.
     function test_acceptsAnAnchorInAnotherObject() public {
         AttestationBuilder.Direction memory received;
-        received.commit('HTTP/1.1 200 OK\r\n\r\n{"data":{', OTHER)
+        received.okHead("OK", OTHER)
+            .commit('{"data":{', OTHER)
             .reveal('"id":"')
             .commit("2244994945", ID_COMMITMENT)
             .reveal('"')
@@ -1152,6 +1133,182 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         assertEq(this.run{value: quote}(s).handleNode, HANDLE_NODE);
     }
 
+    // ─── The response head ──────────────────────────────────────────
+
+    /// The honest identity body, after a head of the test's choosing.
+    function _honestBody(AttestationBuilder.Direction memory received)
+        private
+        pure
+        returns (AttestationBuilder.Direction memory)
+    {
+        return received.commit('{"data":{', OTHER)
+            .reveal('"id":"')
+            .commit("2244994945", ID_COMMITMENT)
+            .reveal('"')
+            .commit(",", OTHER)
+            .reveal('"username":"')
+            .commit("Alice_1", HANDLE_COMMITMENT)
+            .reveal('"')
+            .commit("}}", OTHER);
+    }
+
+    /// @dev A notarized answer other than an HTTP/1.1 200 is no identity,
+    ///      however its body frames: a 404 page, HTTP/1.0, another 2xx, or an
+    ///      interim 100 before the real answer.
+    function test_refusesAnIdentityResponseThatIsNotAnOk() public {
+        bytes[4] memory statuses =
+            [bytes("HTTP/1.1 404 "), bytes("HTTP/1.0 200 "), bytes("HTTP/1.1 201 "), bytes("HTTP/1.1 100 ")];
+        for (uint256 i = 0; i < statuses.length; ++i) {
+            AttestationBuilder.Direction memory received;
+            received.reveal(statuses[i]).commit("OK", OTHER).reveal(AttestationBuilder.HEAD_BOUNDARY);
+            _refusedFraming(_honestBody(received), CeremonyAttestation.NotOkResponse.selector);
+        }
+    }
+
+    /// @dev A status line behind a commitment, or revealed in two pieces,
+    ///      shows no status.
+    function test_refusesAStatusLineNotRevealedWhole() public {
+        AttestationBuilder.Direction memory committed;
+        committed.commit("HTTP/1.1 200 OK", OTHER).reveal(AttestationBuilder.HEAD_BOUNDARY);
+        _refusedFraming(_honestBody(committed), CeremonyAttestation.NotOkResponse.selector);
+
+        AttestationBuilder.Direction memory split;
+        split.reveal("HTTP/1.1 ").reveal("200 ").commit("OK", OTHER).reveal(AttestationBuilder.HEAD_BOUNDARY);
+        _refusedFraming(_honestBody(split), CeremonyAttestation.NotOkResponse.selector);
+    }
+
+    /// @dev Without the blank line revealed, nothing tells the head from the body.
+    function test_refusesAResponseWithoutARevealedHeadBoundary() public {
+        AttestationBuilder.Direction memory received;
+        received.reveal(AttestationBuilder.OK_STATUS).commit("OK\r\n\r\n", OTHER);
+        _refusedFraming(_honestBody(received), CeremonyAttestation.NoResponseBoundary.selector);
+    }
+
+    /// @dev Two revealed line ends around hidden header bytes read as a blank
+    ///      line only once the hidden bytes are dropped: no boundary.
+    function test_refusesABoundaryAcrossAHiddenGap() public {
+        AttestationBuilder.Direction memory received;
+        received.reveal(AttestationBuilder.OK_STATUS)
+            .commit("OK", OTHER)
+            .reveal("\r\n")
+            .commit("x-a: b", OTHER)
+            .reveal("\r\n")
+            .commit("\r\n", OTHER);
+        _refusedFraming(_honestBody(received), CeremonyAttestation.NoResponseBoundary.selector);
+    }
+
+    /// @dev The blank line may sit across two touching revealed ranges.
+    function test_acceptsAHeadBoundaryAcrossTwoTouchingRanges() public {
+        AttestationBuilder.Direction memory received;
+        received.reveal(AttestationBuilder.OK_STATUS).commit("OK", OTHER).reveal("\r\n").reveal("\r\n");
+        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
+        s.identitySession = _identityReceiving(_honestBody(received));
+        assertEq(this.run{value: quote}(s).handleNode, HANDLE_NODE);
+    }
+
+    /// @dev An id anchor in a header value frames nothing: with the body's
+    ///      own id beside it the body's is read, and alone it is no id.
+    function test_framesTheIdInTheBodyNotInAHeader() public {
+        AttestationBuilder.Direction memory beside;
+        beside.reveal(AttestationBuilder.OK_STATUS)
+            .commit("OK\r\nx-note: ", OTHER)
+            .reveal('"id":"')
+            .commit("999", OTHER)
+            .reveal('"\r\n\r\n');
+        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
+        s.identitySession = _identityReceiving(_honestBody(beside));
+        assertEq(this.run{value: quote}(s).handleNode, HANDLE_NODE);
+
+        AttestationBuilder.Direction memory alone;
+        alone.reveal(AttestationBuilder.OK_STATUS)
+            .commit("OK\r\nx-note: ", OTHER)
+            .reveal('"id":"')
+            .commit("999", OTHER)
+            .reveal('"\r\n\r\n')
+            .commit('{"data":{"id":"2244994945",', OTHER)
+            .reveal('"username":"')
+            .commit("Alice_1", HANDLE_COMMITMENT)
+            .reveal('"')
+            .commit("}}", OTHER);
+        _refusedFraming(alone, CeremonyAttestation.NoFramedCommitment.selector);
+    }
+
+    /// @dev The token response answers the same rule: a framed bearer under
+    ///      a 404 is no token.
+    function test_refusesATokenResponseThatIsNotAnOk() public {
+        AttestationBuilder.Direction memory recv;
+        recv.reveal("HTTP/1.1 404 ")
+            .commit("Not Found", bytes32(uint256(0x8888)))
+            .reveal(AttestationBuilder.HEAD_BOUNDARY)
+            .reveal('"access_token":"')
+            .commit("BEARERBEARER", TOKEN_COMMITMENT)
+            .reveal('"')
+            .commit(new bytes(24), bytes32(uint256(0x9999)));
+        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, _honestTokenSent(), recv);
+        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
+        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        vm.expectRevert(CeremonyAttestation.NotOkResponse.selector);
+        this.run{value: quote}(s);
+    }
+
+    /// @dev The identity request names HTTP/1.1, the version the response
+    ///      head is read in.
+    function test_rejectsAnIdentityRequestInAnotherHttpVersion() public {
+        AttestationBuilder.Direction memory sent;
+        sent.reveal("GET /2/users/me HTTP/1.0\r\naccept: application/json\r\nhost: api.x.com\r\nauthorization: Bearer ")
+            .commit("TOKENTOKENTOKEN", IDENTITY_COMMITMENT)
+            .reveal("\r\nconnection: close\r\n\r\n");
+        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
+        s.identitySession = _signedIdentity(sent, _identityResponse("2244994945", "Alice_1"));
+        vm.expectRevert(TlsNotaryVerifierBase.WrongRequestLine.selector);
+        this.run{value: quote}(s);
+    }
+
+    string constant RESPONSE_FRAMING = "contracts/ceremony/test/fixtures/response-framing.json";
+
+    /// @dev The hand-written responses the clients' readers also run, each
+    ///      answered as listed. A nested id revealed beside a committed
+    ///      top-level one is accepted: the anchor count sees revealed bytes
+    ///      only, and ASM-PROV-06's pinned request line, which asks for no
+    ///      expansion, is what keeps a nested id out of the response.
+    function test_answersEachHandWrittenResponseAsListed() public {
+        string memory json = vm.readFile(RESPONSE_FRAMING);
+        for (uint256 i = 0; vm.keyExistsJson(json, string.concat(".cases[", vm.toString(i), "]")); ++i) {
+            string memory case_ = string.concat(".cases[", vm.toString(i), "]");
+            string[] memory segments = vm.parseJsonStringArray(json, string.concat(case_, ".segments"));
+            string memory expected = vm.parseJsonString(json, string.concat(case_, ".verifier"));
+            TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
+            s.identitySession = _identityReceiving(_fromSegments(segments));
+            if (keccak256(bytes(expected)) == keccak256("accept")) {
+                assertEq(
+                    this.run{value: quote}(s).handleNode,
+                    HANDLE_NODE,
+                    vm.parseJsonString(json, string.concat(case_, ".name"))
+                );
+            } else {
+                vm.expectPartialRevert(bytes4(keccak256(bytes(string.concat(expected, "()")))));
+                this.run{value: quote}(s);
+            }
+        }
+    }
+
+    /// A received direction from a fixture's segments: `R:` revealed, `I:` the
+    /// id, `H:` the handle, `C:` any other committed range.
+    function _fromSegments(string[] memory segments) private pure returns (AttestationBuilder.Direction memory d) {
+        for (uint256 i = 0; i < segments.length; ++i) {
+            bytes memory segment = bytes(segments[i]);
+            bytes memory text = new bytes(segment.length - 2);
+            for (uint256 k = 0; k < text.length; ++k) {
+                text[k] = segment[k + 2];
+            }
+            bytes1 kind = segment[0];
+            if (kind == "R") d.reveal(text);
+            else if (kind == "I") d.commit(text, ID_COMMITMENT);
+            else if (kind == "H") d.commit(text, HANDLE_COMMITMENT);
+            else d.commit(text, OTHER);
+        }
+    }
+
     // ─── The token response covers every byte ───────────────────────
 
     /// @dev Every token response byte outside the anchors must be committed.
@@ -1162,7 +1319,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         this.run{value: quote}(s);
     }
 
-    /// @dev A token response whose status-line CRLF is neither revealed nor committed.
+    /// @dev A token response whose reason phrase is neither revealed nor committed.
     function _tokenAttestationWithGap() private view returns (ICeremony.Attestation memory) {
         // An honest request, so the coverage gap is what fails.
         bytes memory whole = _honestXRequest();
@@ -1172,27 +1329,15 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             length: uint32(whole.length)
         });
 
-        bytes memory status = "HTTP/1.1 200 OK";
-        bytes memory prefix = '"access_token":"';
-        uint32 headEnd = 17;
-        uint32 prefixEnd = headEnd + uint32(prefix.length);
-        uint32 bearerEnd = prefixEnd + 12;
-        uint32 quoteEnd = bearerEnd + 1;
-        uint32 total = quoteEnd + 24;
-
-        AttestationBuilder.Direction memory received = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.three(
-                AttestationBuilder.Range({start: 0, value: status}),
-                AttestationBuilder.Range({start: headEnd, value: prefix}),
-                AttestationBuilder.Range({start: bearerEnd, value: '"'})
-            ),
-            // The CRLF at [15,17) is covered by nothing.
-            commitments: AttestationBuilder.two(
-                AttestationBuilder.Commitment({start: prefixEnd, end: bearerEnd, value: TOKEN_COMMITMENT}),
-                AttestationBuilder.Commitment({start: quoteEnd, end: total, value: bytes32(uint256(0x9999))})
-            ),
-            length: total
-        });
+        AttestationBuilder.Direction memory received;
+        received.reveal(AttestationBuilder.OK_STATUS);
+        // The reason phrase after the status code is covered by nothing.
+        received.length += 2;
+        received.reveal(AttestationBuilder.HEAD_BOUNDARY)
+            .reveal('"access_token":"')
+            .commit("BEARERBEARER", TOKEN_COMMITMENT)
+            .reveal('"')
+            .commit(new bytes(24), bytes32(uint256(0x9999)));
 
         bytes memory attested = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, received);
         return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
@@ -1698,18 +1843,13 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
 
     function test_rejectsATokenResponseFramingTwoBearers() public {
         bytes memory p = '"access_token":"';
-        AttestationBuilder.Direction memory recv = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.three(
-                AttestationBuilder.Range({start: 0, value: p}),
-                AttestationBuilder.Range({start: 28, value: abi.encodePacked('"', p)}),
-                AttestationBuilder.Range({start: 57, value: '"'})
-            ),
-            commitments: AttestationBuilder.two(
-                AttestationBuilder.Commitment({start: 16, end: 28, value: TOKEN_COMMITMENT}),
-                AttestationBuilder.Commitment({start: 45, end: 57, value: bytes32(uint256(0x3333))})
-            ),
-            length: 58
-        });
+        AttestationBuilder.Direction memory recv;
+        recv.okHead("OK", bytes32(uint256(0x8888)))
+            .reveal(p)
+            .commit("BEARERBEARER", TOKEN_COMMITMENT)
+            .reveal(abi.encodePacked('"', p))
+            .commit("BEARERBEARER", bytes32(uint256(0x3333)))
+            .reveal('"');
         bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, _honestTokenSent(), recv);
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
         s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});

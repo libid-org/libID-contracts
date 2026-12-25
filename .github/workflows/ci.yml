@@ -159,6 +159,9 @@ jobs:
         with:
           version: ${{ env.FOUNDRY_VERSION }}
 
+      - name: vendor-circuit-verifiers.sh release checks
+        run: ./scripts/vendor-circuit-verifiers-test.sh
+
       # The generators read the platform table the pinned release ships.
       - name: Vendor the circuits release
         run: ./scripts/vendor-circuit-verifiers.sh
@@ -485,6 +488,10 @@ jobs:
 
       - name: publish-crates.sh decisions
         run: ./.github/workflows/scripts/publish-crates-test.sh
+
+      # deploy.yml passes its steps' output through this `redact`.
+      - name: redact.sh replacements
+        run: bash .github/workflows/scripts/redact-test.sh
 
   # ---------------------------------------------------------------------------
   # Release-only jobs from here down. A release is cut by publishing a GitHub

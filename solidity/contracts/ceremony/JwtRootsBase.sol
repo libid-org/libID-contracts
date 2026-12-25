@@ -170,7 +170,6 @@ abstract contract JwtRootsBase is Initializable, UUPSUpgradeable, Ownable2StepUp
     ///      `Host` header does, and the notary signed it. Its value's keccak256
     ///      is AUTHORITY.
     bytes private constant HOST_NEEDLE = "\r\nhost:";
-    bytes private constant STATUS_LINE = "HTTP/1.1 200 ";
     bytes private constant HEAD_BOUNDARY = "\r\n\r\n";
     bytes private constant TRANSFER_ENCODING_NEEDLE = "\r\ntransfer-encoding:";
     bytes private constant CHUNKED_NEEDLE = "\r\ntransfer-encoding:chunked\r\n";
@@ -453,7 +452,7 @@ abstract contract JwtRootsBase is Initializable, UUPSUpgradeable, Ownable2StepUp
         bytes memory sent = _wholeDirection(block_, length);
         // The whole line, through the CRLF, so no query rides along: `?callback=`
         // turns Google's path into JSONP, a 200 whose body the requester chose.
-        if (!_startsWith(sent, _jwksRequestLine())) revert WrongRequestLine();
+        if (!CeremonyAttestation.startsWith(sent, _jwksRequestLine())) revert WrongRequestLine();
         CeremonyAttestation.requireCrlfLineEndings(sent);
 
         // Only the head names a host. A `Host` after the blank line is body
@@ -492,7 +491,7 @@ abstract contract JwtRootsBase is Initializable, UUPSUpgradeable, Ownable2StepUp
         returns (bytes memory body)
     {
         bytes memory received = _wholeDirection(block_, length);
-        if (!_startsWith(received, STATUS_LINE)) revert WrongStatusLine();
+        if (!CeremonyAttestation.startsWith(received, CeremonyAttestation.OK_STATUS)) revert WrongStatusLine();
 
         uint256 boundary = CeremonyFields.indexOf(received, HEAD_BOUNDARY, 0);
         if (boundary == type(uint256).max) revert NoHeadBoundary();
@@ -869,14 +868,6 @@ abstract contract JwtRootsBase is Initializable, UUPSUpgradeable, Ownable2StepUp
         for (uint256 at = first; at != type(uint256).max; at = CeremonyFields.indexOf(haystack, needle, at + 1)) {
             ++count;
         }
-    }
-
-    function _startsWith(bytes memory data, bytes memory prefix) private pure returns (bool) {
-        if (data.length < prefix.length) return false;
-        for (uint256 i = 0; i < prefix.length; ++i) {
-            if (data[i] != prefix[i]) return false;
-        }
-        return true;
     }
 
     function _slice(bytes memory data, uint256 from, uint256 to) private pure returns (bytes memory out) {

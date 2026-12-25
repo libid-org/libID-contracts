@@ -11,7 +11,8 @@
 //!   [`Provider`](alloy::providers::Provider): plain deploys, constructor
 //!   args, ERC1967 proxies and UUPS upgrades.
 //! - [`landed`] — an RPC client layer that reads every state after a
-//!   receipt at that receipt's block, and the retry of a backend without it.
+//!   receipt at that receipt's block, and the retry of a backend without it,
+//!   which sends each transaction once.
 //! - [`factory`] — install the canonical cross-network factory and its
 //!   keyless CREATE2 deployer where missing, and deploy protocol proxies
 //!   through it at name-derived CREATE3 addresses.

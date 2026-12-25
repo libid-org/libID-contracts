@@ -90,6 +90,11 @@ library CeremonyAttestation {
     error NotOneRequest(uint256 heads);
     /// @dev `count` bytes follow the head of a bodiless request.
     error BytesAfterRequest(uint256 count);
+    /// @dev The response does not reveal `HTTP/1.1 200 ` at offset 0
+    ///      (REQ-COMMON-19G).
+    error NotOkResponse();
+    /// @dev The response reveals no head boundary (REQ-COMMON-19G).
+    error NoResponseBoundary();
 
     /// @notice Parse and shape-check the attested data.
     /// @dev Trailing bytes are refused: the layout accounts for every byte.
@@ -120,6 +125,11 @@ library CeremonyAttestation {
     ///      credential header under any scheme.
     bytes internal constant AUTHORIZATION_NEEDLE = "\r\nauthorization:";
 
+    /// @dev What a response reveals at offset 0: the version and status code
+    ///      a 200 answer starts with. The reason phrase is optional (RFC 9112),
+    ///      so it is not read.
+    bytes internal constant OK_STATUS = "HTTP/1.1 200 ";
+
     /// @dev What ends a framed commitment: exact suffix bytes, or the `,` or `}`
     ///      closing a bare JSON integer.
     enum Terminator {
@@ -146,6 +156,91 @@ library CeremonyAttestation {
         for (uint256 i = 0; i < n; ++i) {
             (f.anchored[i], f.anchors[i]) = _anchor(block_, block_.commitments[i].start);
         }
+    }
+
+    /// @notice The body of a 200 response (REQ-COMMON-19G): the revealed
+    ///         ranges and commitments of `block_` past its revealed head
+    ///         boundary, a range holding the boundary cut to the bytes after it.
+    /// @dev `HTTP/1.1 200 ` revealed at offset 0 leaves no interim response
+    ///      before the 200. The boundary is the first `\r\n\r\n` inside one
+    ///      revealed range or across revealed ranges that touch, never across
+    ///      a hidden gap. A hidden byte can only hold an earlier boundary, so
+    ///      every byte past the revealed one is body.
+    function responseBody(DirectionBlock memory block_) internal pure returns (DirectionBlock memory body) {
+        RevealedRange[] memory revealed = block_.revealed;
+        if (revealed.length == 0 || revealed[0].start != 0 || !startsWith(revealed[0].value, OK_STATUS)) {
+            revert NotOkResponse();
+        }
+        (uint256 at, uint32 from) = _boundaryEnd(revealed);
+
+        RevealedRange memory holder = revealed[at];
+        uint256 kept = holder.end > from ? 1 : 0;
+        body.revealed = new RevealedRange[](revealed.length - at - 1 + kept);
+        if (kept == 1) {
+            body.revealed[0] =
+                RevealedRange({start: from, end: holder.end, value: _tail(holder.value, from - holder.start)});
+        }
+        for (uint256 i = at + 1; i < revealed.length; ++i) {
+            body.revealed[i - at - 1 + kept] = revealed[i];
+        }
+
+        // In transcript order (`decode`), so the body's commitments are a tail.
+        RangeCommitment[] memory commitments = block_.commitments;
+        uint256 first = 0;
+        while (first < commitments.length && commitments[first].start < from) ++first;
+        body.commitments = new RangeCommitment[](commitments.length - first);
+        for (uint256 i = first; i < commitments.length; ++i) {
+            body.commitments[i - first] = commitments[i];
+        }
+    }
+
+    /// @dev The revealed range holding the end of the first revealed
+    ///      `\r\n\r\n`, and the transcript offset right after it. The window
+    ///      carries across ranges only where one ends at the next one's start,
+    ///      and is emptied at a gap: no four bytes match before four are read.
+    function _boundaryEnd(RevealedRange[] memory revealed) private pure returns (uint256 at, uint32 from) {
+        uint256 window;
+        for (uint256 i = 0; i < revealed.length; ++i) {
+            if (i > 0 && revealed[i - 1].end != revealed[i].start) window = 0;
+            bytes memory v = revealed[i].value;
+            uint256 past;
+            // Reads the bytes of `v` alone: `p` stays below `end`.
+            assembly ("memory-safe") {
+                let begin := add(v, 0x20)
+                let end := add(begin, mload(v))
+                for { let p := begin } lt(p, end) { p := add(p, 1) } {
+                    window := and(or(shl(8, window), byte(0, mload(p))), 0xffffffff)
+                    if eq(window, 0x0d0a0d0a) {
+                        past := add(sub(p, begin), 1)
+                        break
+                    }
+                }
+            }
+            // `past` is at most the range's length, a `uint32`.
+            // forge-lint: disable-next-line(unsafe-typecast)
+            if (past != 0) return (i, revealed[i].start + uint32(past));
+        }
+        revert NoResponseBoundary();
+    }
+
+    /// @dev `data` from byte `from` on, copied.
+    function _tail(bytes memory data, uint256 from) private pure returns (bytes memory out) {
+        out = new bytes(data.length - from);
+        // In bounds: `from <= data.length`, so the copy reads only `data`.
+        assembly ("memory-safe") {
+            mcopy(add(out, 0x20), add(add(data, 0x20), from), mload(out))
+        }
+    }
+
+    /// @notice Whether `data` begins with `prefix`.
+    function startsWith(bytes memory data, bytes memory prefix) internal pure returns (bool) {
+        if (data.length < prefix.length) return false;
+        bytes32 head;
+        // The first `prefix.length` bytes, in bounds by the check above.
+        assembly ("memory-safe") {
+            head := keccak256(add(data, 0x20), mload(prefix))
+        }
+        return head == keccak256(prefix);
     }
 
     function _normalizedRevealed(DirectionBlock memory block_) private pure returns (bytes memory) {

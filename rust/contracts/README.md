@@ -153,7 +153,9 @@ Other entry points:
 - `deploy::upgrade_uups` — deploy a fresh implementation and
   `upgradeToAndCall` a UUPS proxy onto it, then read the proxy's EIP-1967
   slot at the receipt's block: `Error::NotUpgraded` unless it names the new
-  implementation. With a `sender`, it sends through `send_with_nonce_retry!`.
+  implementation. With a `sender`, it sends through `send_once!`: one
+  transaction at the sender's nonce on the chain, and any failed send is an
+  error.
 - `deploy::ProxyReads::implementation_of` — the implementation a proxy runs
   at a block, from its EIP-1967 slot (`IMPLEMENTATION_SLOT`).
 - `deploy::Mined` — `succeeded` turns a reverted receipt into
