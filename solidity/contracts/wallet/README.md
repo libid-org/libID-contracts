@@ -84,10 +84,18 @@ Each constructor takes the address of what it calls, so the order is:
 5. `factory.publish(webWallet)`, by the owner.
 6. `WalletForwarder(factoryProxy)`.
 7. `registry.setFactory(factoryProxy)`, by the owner.
+8. `identities.setWalletRegistry(registryProxy)`, by the owner of
+   `IdentityRegistry`, whose implementation must have it.
 
 The registry comes before the factory implementation: the factory keeps the
 registry as the immutable `REGISTRY`. The registry learns the factory last
 (`FactoryConfigured`). Until then no factory wallet gets its first session.
+Step 8 turns on the `bind-wallet` entry (`WalletRegistryConfigured`). Without
+it that entry is refused and everything else works.
+
+A `bind-wallet` proof names the registry's address and no chain. Deploy the
+registry through the same `LibidFactory` address and the same name on every
+chain: then one login's entry holds on each of them.
 
 The registry's owner points it at another Proof Verifier with
 `setProofVerifier` (`ProofVerifierConfigured`). One-fee onboarding needs
@@ -168,7 +176,8 @@ factory.createAndExecute{value: loginFee}(platformId, idNode, 0, AUTHORIZED_MODE
 - `listPayload` is one sign-in proving an Operation List
   (`libid.operations`) with a `bind-identity` entry for `w` and an
   `add-session` entry for `loginData`. The same payload serves the login and
-  the bind.
+  the bind. A login that does not know `w` yet carries a `bind-wallet` entry
+  instead: see [The handle in the same login](#the-handle-in-the-same-login).
 - The first session: `addSessionByLogin` adds it only on a factory wallet,
   only for the genesis identity, only with an admin policy, and only from
   the head of the wallet's own batch. Else `FirstSessionRefused`. It is not
@@ -565,6 +574,29 @@ address is refused.
 The proof still names one chain and one key. Read `walletFor` once the
 identity is known, then let the key sign the batch for that address.
 
+### The handle in the same login
+
+`IdentityRegistry` also takes an entry under
+`keccak256("libid.bind-wallet")`. Its data is `abi.encode(walletRegistry)`:
+"bind my handle to my wallet". The bind goes to the wallet
+`walletRegistry.walletFor` gives for the proven identity, and only that
+wallet can send it.
+
+- Put `addSessionByLogin` first in the batch and the bind after it. The login
+  names the wallet and pays the Notary Fee; the bind then pays none.
+- The entry binds an id nobody holds, or one the wallet already holds. It
+  never moves an id from another address (`IdentityHeld`). To move one, log in
+  with a `bind-identity` entry that names the new address.
+- The proof must name the registry `IdentityRegistry` is set to
+  (`WrongWalletRegistry`). Before `setWalletRegistry` no such proof binds.
+- A list carries one bind entry, under either domain, not both
+  (`SeveralOwnOperations`).
+
+An app reads `idBinding(idNode)` and `walletRegistry()` after the login. When
+the id is held elsewhere, or the chain has no wallet registry set, it leaves
+the bind and the escrow claim out of the batch. Otherwise the whole batch
+reverts.
+
 ### App lists
 
 `setAppList(identity, apps)` is the wallet's own call. Each entry is
@@ -787,6 +819,12 @@ that signs from the next second, or the batch whose head sends the login.
   the current wallet do not apply. The current wallet keeps its sessions and
   funds. A newer login that names it moves the entry back, and a handle bound
   to it stays bound.
+- **A `bind-wallet` proof on another chain.** The entry names no chain, so
+  until the proof expires it also works on another chain with the registry at
+  the same address. There the handle goes to the wallet that chain's entry
+  names, and only that wallet can bind it. If an earlier phished link made
+  that a stranger's wallet, the next honest login gives it the handle and
+  what waits in its escrow. Check `walletFor` on every chain first.
 - **A phished link to a contract.** A link gives an unlinked identity to any
   contract it names. The owner's next login is refused until they `release`
   the identity, or remove it by login at a factory wallet.

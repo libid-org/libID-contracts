@@ -19,6 +19,10 @@ export const OPERATIONS_DOMAIN: Hex = keccak256(toHex('libid.operations'))
 /// `keccak256("libid.bind-identity")`, the identity registry's entry domain.
 export const BIND_DOMAIN: Hex = keccak256(toHex('libid.bind-identity'))
 
+/// `keccak256("libid.bind-wallet")`, the identity registry's entry domain for a
+/// bind to the identity's own wallet.
+export const WALLET_BIND_DOMAIN: Hex = keccak256(toHex('libid.bind-wallet'))
+
 /// One entry: a Consumer's operation domain and the data that domain fixes.
 export type Operation = { domain: Hex; data: Hex }
 
@@ -35,5 +39,14 @@ export function bindOperation(account: Address): Operation {
   return {
     domain: BIND_DOMAIN,
     data: encodeAbiParameters(parseAbiParameters('address'), [account]),
+  }
+}
+
+/// The identity registry's entry: bind the proved identity to the wallet
+/// `walletRegistry` gives for it, which calls `bind`.
+export function bindWalletOperation(walletRegistry: Address): Operation {
+  return {
+    domain: WALLET_BIND_DOMAIN,
+    data: encodeAbiParameters(parseAbiParameters('address'), [walletRegistry]),
   }
 }

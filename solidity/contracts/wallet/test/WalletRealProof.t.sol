@@ -101,10 +101,14 @@ contract WalletRealProofTest is WalletBase {
         );
     }
 
-    /// The real onboarding's batch for `w`, its Notary Fee in `w`: add K, then bind the handle.
-    function _realOnboarding(address w) internal returns (Execution[] memory x) {
-        bytes memory login = _txData(w, _key(ALICE_PK), _ph(_admin()));
-        bytes memory list = _real(OPERATIONS, operationList(BIND, abi.encode(w), ADD, login));
+    /// The real onboarding's batch for `w`, by a login that names it.
+    function _realOnboarding(address w) internal returns (Execution[] memory) {
+        return _realOnboarding(w, operationList(BIND, abi.encode(w), ADD, _txData(w, _key(ALICE_PK), _ph(_admin()))));
+    }
+
+    /// The batch for `w` on one real proof of `entries`, its Notary Fee in `w`: add K, then bind the handle.
+    function _realOnboarding(address w, bytes memory entries) internal returns (Execution[] memory x) {
+        bytes memory list = _real(OPERATIONS, entries);
         uint256 fee = registry.quote(X, VX);
         vm.deal(w, fee);
         x = new Execution[](2);
@@ -116,7 +120,22 @@ contract WalletRealProofTest is WalletBase {
     /// forge-config: gas.isolate = true
     function test_oneCreateAndExecuteOnboardsOnOneRealListProof() public {
         address w = factory.walletAddress(X, idNode, 0);
-        bytes memory data = _signedAt(w, 1, _pks(ALICE_PK), abi.encode(_realOnboarding(w)), false);
+        _onboard(w, _realOnboarding(w), "createAndExecute onboarding(real X proof, operation list)");
+    }
+
+    /// The same by a login that names no wallet and the handle's bind to the wallet the registry gives.
+    /// forge-config: gas.isolate = true
+    function test_oneRealLoginThatNamesNoWalletOnboards() public {
+        vm.prank(owner);
+        identities.setWalletRegistry(address(registry));
+        bytes memory login = abi.encode(vm.getChainId(), address(0), address(0), _key(ALICE_PK), _ph(_admin()));
+        bytes memory entries = operationList(identities.WALLET_BIND_DOMAIN(), abi.encode(registry), ADD, login);
+        address w = registry.walletFor(X, idNode);
+        _onboard(w, _realOnboarding(w, entries), "createAndExecute onboarding(real X proof, naming no wallet)");
+    }
+
+    function _onboard(address w, Execution[] memory x, string memory name) internal {
+        bytes memory data = _signedAt(w, 1, _pks(ALICE_PK), abi.encode(x), false);
         vm.prank(relayer, relayer);
         factory.createAndExecute(X, idNode, 0, AUTHORIZED_MODE, data);
         Vm.Gas memory used = vm.lastFrameGas();
@@ -126,7 +145,7 @@ contract WalletRealProofTest is WalletBase {
         assertTrue(k.admin && k.identity == _identity(X, idNode), "K is not the first session");
         // forge-lint: disable-next-line(unsafe-typecast)
         uint256 gas = used.gasTotalUsed - uint64(used.gasRefunded);
-        vm.snapshotValue("wallet-claim", "createAndExecute onboarding(real X proof, operation list)", gas);
+        vm.snapshotValue("wallet-claim", name, gas);
     }
 
     /// Runs `createAndExecute` on `data` with `gas`, then undoes it. Returns whether it ran, the gas it took and what

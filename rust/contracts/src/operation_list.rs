@@ -38,6 +38,11 @@ pub const OPERATIONS_DOMAIN: B256 =
 pub const BIND_DOMAIN: B256 =
     b256!("0x4d59cd4487de0a5957f8c83addaac7a1238175aa5c29eeea2fbef57a8f5165ac");
 
+/// `keccak256("libid.bind-wallet")`, the identity registry's entry domain for a
+/// bind to the identity's own wallet.
+pub const WALLET_BIND_DOMAIN: B256 =
+    b256!("0x9d9d9a9d80111c2012adacfe41c36b343047224ce9be0f5bbe63572590a6280f");
+
 impl Operation {
     /// The identity registry's entry: bind the proved identity to `target`,
     /// the account that calls `bind`.
@@ -45,6 +50,15 @@ impl Operation {
         Self {
             domain: BIND_DOMAIN,
             data: target.abi_encode().into(),
+        }
+    }
+
+    /// The identity registry's entry: bind the proved identity to the wallet
+    /// `wallet_registry` gives for it, which calls `bind`.
+    pub fn bind_wallet(wallet_registry: Address) -> Self {
+        Self {
+            domain: WALLET_BIND_DOMAIN,
+            data: wallet_registry.abi_encode().into(),
         }
     }
 }
@@ -89,5 +103,9 @@ mod tests {
     fn the_domains_are_their_names_hashes() {
         assert_eq!(OPERATIONS_DOMAIN, keccak256("libid.operations"));
         assert_eq!(BIND_DOMAIN, keccak256("libid.bind-identity"));
+        assert_eq!(WALLET_BIND_DOMAIN, keccak256("libid.bind-wallet"));
+        let entry = Operation::bind_wallet(Address::repeat_byte(0x11));
+        assert_eq!(entry.domain, WALLET_BIND_DOMAIN);
+        assert_eq!(entry.data, Operation::bind(Address::repeat_byte(0x11)).data);
     }
 }

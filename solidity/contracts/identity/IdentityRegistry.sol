@@ -8,11 +8,13 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {LowLevelCall} from "@openzeppelin/contracts/utils/LowLevelCall.sol";
 
 import {ICeremony} from "../ceremony/ICeremony.sol";
+import {IOperationLists} from "../ceremony/IOperationLists.sol";
 import {IProofVerifier} from "../ceremony/IProofVerifier.sol";
 import {CeremonyProfile} from "../ceremony/CeremonyProfile.sol";
 import {OperationList} from "../ceremony/OperationList.sol";
 import {HandleNode} from "../handles/HandleNode.sol";
 import {IHandleReveal} from "../handles/IHandleReveal.sol";
+import {IWalletRegistry} from "../wallet/IWalletRegistry.sol";
 import {IBindFeeReceiver} from "./IBindFeeReceiver.sol";
 import {IIdentityRegistry} from "./IIdentityRegistry.sol";
 import {IdentityList} from "./IdentityList.sol";
@@ -76,6 +78,8 @@ contract IdentityRegistry is
         IdentityList.Data holderIdentities;
         /// idNode -> the platform it was proved on.
         mapping(bytes32 => bytes32) platformOfId;
+        /// Gives the wallet of an identity whose proof is under WALLET_BIND_DOMAIN; zero, none binds.
+        IWalletRegistry walletRegistry;
     }
 
     // keccak256(abi.encode(uint256(keccak256("libid.storage.IdentityRegistry")) - 1)) & ~bytes32(uint256(0xff))
@@ -135,6 +139,9 @@ contract IdentityRegistry is
     /// @notice This Consumer was pointed at a Proof Verifier.
     event ProofVerifierConfigured(address verifier);
 
+    /// @notice This Consumer was pointed at a WalletRegistry, or at none.
+    event WalletRegistryConfigured(address walletRegistry);
+
     /// @notice A holder made a handle it holds its name, replacing any name it
     ///         had on any platform. The text is in the `HandleRevealed` before it.
     event HandlePublished(address indexed holder, bytes32 indexed platformId, bytes32 indexed handleNode);
@@ -146,11 +153,13 @@ contract IdentityRegistry is
 
     /// @notice The domain of this Consumer's entry in an Operation List (REQ-COMMON-01A, REQ-PLAT-08P).
     bytes32 public constant OPERATION_DOMAIN = keccak256(bytes("libid.bind-identity"));
+    /// @notice The domain of a bind to the identity's wallet: its data names the WalletRegistry, which gives it.
+    bytes32 public constant WALLET_BIND_DOMAIN = keccak256(bytes("libid.bind-wallet"));
 
     error ZeroAddress();
     /// @dev A digest is spendable once here (REQ-COMMON-03A).
     error DigestAlreadySpent(bytes32 digest);
-    /// @dev The entry's data is not exactly `abi.encode(target)` (REQ-COMMON-01F).
+    /// @dev The entry's data is not exactly `abi.encode` of one address (REQ-COMMON-01F).
     error BadTransactionData(uint256 length);
     /// @dev Less was delivered than the verification path alone costs.
     error WrongBindValue(uint256 required, uint256 provided);
@@ -167,6 +176,10 @@ contract IdentityRegistry is
     error FeeCallRefused(address receiver);
     /// The proof names a different address than the caller.
     error NotProofTarget(address proved, address caller);
+    /// A proof under WALLET_BIND_DOMAIN names `named`, not the WalletRegistry set here.
+    error WrongWalletRegistry(address expected, address named);
+    /// A proof under WALLET_BIND_DOMAIN does not move an ID: `holder` has it.
+    error IdentityHeld(address holder);
     /// The proof carries no observation time, so it cannot be ordered.
     error NoObservationTime();
     /// The proof names no id node. A binding is anchored on the id.
@@ -286,7 +299,8 @@ contract IdentityRegistry is
 
         claimed = pv.verify{value: required}(platformId, verifierVersion, payload);
 
-        bytes memory data = OperationList.own(claimed.operationDomain, claimed.transactionData, OPERATION_DOMAIN);
+        bytes32 domain = _ownDomain(claimed.operationDomain, claimed.transactionData);
+        bytes memory data = OperationList.own(claimed.operationDomain, claimed.transactionData, domain);
 
         if (_s().spentDigests[claimed.sessionId]) {
             revert DigestAlreadySpent(claimed.sessionId);
@@ -299,6 +313,7 @@ contract IdentityRegistry is
         // The check above leaves only the low 160 bits set.
         // forge-lint: disable-next-line(unsafe-typecast)
         address target = address(uint160(word));
+        if (domain == WALLET_BIND_DOMAIN) target = _walletOf(platformId, claimed.idNode, target);
         if (target != msg.sender) revert NotProofTarget(target, msg.sender);
 
         if ((feeAmount == 0) != (feeReceiver == address(0))) {
@@ -327,6 +342,24 @@ contract IdentityRegistry is
         }
 
         emit CeremonyBound(claimed.sessionId, msg.sender, platformId, claimed.clientIdentifier);
+    }
+
+    /// @dev Which of the two bind domains the proof has its entry under; a list has one entry under both together.
+    function _ownDomain(bytes32 operationDomain, bytes memory data) private pure returns (bytes32) {
+        if (operationDomain == WALLET_BIND_DOMAIN) return WALLET_BIND_DOMAIN;
+        if (operationDomain != OperationList.DOMAIN) return OPERATION_DOMAIN;
+        if (OperationList.find(data, WALLET_BIND_DOMAIN).length == 0) return OPERATION_DOMAIN;
+        if (OperationList.find(data, OPERATION_DOMAIN).length != 0) revert IOperationLists.SeveralOwnOperations();
+        return WALLET_BIND_DOMAIN;
+    }
+
+    /// @dev The identity's wallet, given by the registry its proof names, which must be this Consumer's.
+    function _walletOf(bytes32 platformId, bytes32 idNode, address named) private view returns (address) {
+        IWalletRegistry registry = _s().walletRegistry;
+        if (named == address(0) || named != address(registry)) revert WrongWalletRegistry(address(registry), named);
+        address holder = _s().idBindings[idNode].holder;
+        if (holder != address(0) && holder != msg.sender) revert IdentityHeld(holder);
+        return registry.walletFor(platformId, idNode);
     }
 
     /// @dev Pays a nonzero fee to its receiver as a plain transfer.
@@ -371,6 +404,17 @@ contract IdentityRegistry is
         if (address(verifier) == address(0)) revert ZeroAddress();
         _s().proofVerifier = verifier;
         emit ProofVerifierConfigured(address(verifier));
+    }
+
+    /// @notice The WalletRegistry a proof under WALLET_BIND_DOMAIN must name; zero when none binds.
+    function walletRegistry() external view returns (address) {
+        return address(_s().walletRegistry);
+    }
+
+    /// @notice Point this Consumer at a WalletRegistry, or at none with zero.
+    function setWalletRegistry(address walletRegistry_) external onlyOwner {
+        _s().walletRegistry = IWalletRegistry(walletRegistry_);
+        emit WalletRegistryConfigured(walletRegistry_);
     }
 
     function _write(bytes32 platformId, bytes32 idNode, bytes32 handleNode, uint64 observedAt, uint16 ceremonyVersion)

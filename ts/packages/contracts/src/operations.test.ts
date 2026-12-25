@@ -1,7 +1,14 @@
 import { decodeAbiParameters, keccak256, parseAbiParameters, toHex } from 'viem'
 import { describe, expect, it } from 'vitest'
 
-import { BIND_DOMAIN, bindOperation, encodeOperationList, OPERATIONS_DOMAIN } from './index.js'
+import {
+  BIND_DOMAIN,
+  bindOperation,
+  bindWalletOperation,
+  encodeOperationList,
+  OPERATIONS_DOMAIN,
+  WALLET_BIND_DOMAIN,
+} from './index.js'
 
 describe('encodeOperationList', () => {
   // chain profiles §3.3, the Operation List vector, one word per line.
@@ -33,6 +40,17 @@ describe('encodeOperationList', () => {
       '0x60b329d7366897b03545eb9f63f4a707253258ee2e1cd0ba3a8973aa4959e967',
     )
     expect(BIND_DOMAIN).toBe('0x4d59cd4487de0a5957f8c83addaac7a1238175aa5c29eeea2fbef57a8f5165ac')
+    expect(WALLET_BIND_DOMAIN).toBe(
+      '0x9d9d9a9d80111c2012adacfe41c36b343047224ce9be0f5bbe63572590a6280f',
+    )
+  })
+
+  it("a wallet bind carries the wallet registry's address", () => {
+    const registry = '0x1111111111111111111111111111111111111111'
+    expect(bindWalletOperation(registry)).toEqual({
+      domain: WALLET_BIND_DOMAIN,
+      data: bindOperation(registry).data,
+    })
   })
 
   it('a bind is a one-entry list that decodes to its account', () => {
