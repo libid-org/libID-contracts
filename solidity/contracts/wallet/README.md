@@ -720,7 +720,8 @@ proof of the genesis identity can give it its first session. The client:
 2. onboards it with a login that names it, which moves the identity's entry;
 3. removes each other identity from the lost wallet with
    `removeSessionsByLogin` and an empty key, links it at the new one with a
-   second login, and sets the app lists and the threshold;
+   second login made after the first, since an older or equal time is refused
+   (`StaleProof`), and sets the app lists and the threshold;
 4. binds each handle again with a fresh login: a bind gives the handle to the
    newest proof's holder, and `HandleEscrow` pays only the current one. The
    login of step 2 moves the genesis handle too when its list has a
