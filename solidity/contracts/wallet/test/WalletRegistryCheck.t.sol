@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
 
 import {CeremonyProofVerifier} from "../../ceremony/CeremonyProofVerifier.sol";
@@ -8,6 +9,7 @@ import {IOperationLists} from "../../ceremony/IOperationLists.sol";
 import {IPlatformVerifier} from "../../ceremony/IPlatformVerifier.sol";
 import {IProofVerifier} from "../../ceremony/IProofVerifier.sol";
 import {StubPlatformVerifier} from "../../identity/test/StubPlatformVerifier.sol";
+import {IWalletFactory} from "../IWalletFactory.sol";
 import {IWalletRegistry} from "../IWalletRegistry.sol";
 import {AUTHORIZED_MODE, IIdentityAdmin, IWebWallet} from "../IWebWallet.sol";
 import {WalletBase} from "./WalletBase.sol";
@@ -96,21 +98,6 @@ contract WalletRegistryCheckTest is WalletBase {
         assertFalse(registry.spentDigests(_digestOf(login)), "a refused link spent the digest");
     }
 
-    /// Acceptance 4: a link adds no session after the genesis bootstrap; a later key comes from `addSession`.
-    function test_aLinkCarriesAKeyOnlyAtTheGenesisBootstrap() public {
-        bytes memory again = _signed(w, _pks(ALICE_PK), _one(_linkX(w, X, ALICE, _key(ALICE2_PK), _admin())));
-        vm.expectRevert(IWebWallet.LinkSessionRefused.selector);
-        IWebWallet(w).execute(AUTHORIZED_MODE, again);
-        bytes memory bob = _signed(w, _pks(ALICE_PK), _one(_linkX(w, GITHUB, BOB, _key(BOB_PK), _admin())));
-        vm.expectRevert(IWebWallet.LinkSessionRefused.selector);
-        IWebWallet(w).execute(AUTHORIZED_MODE, bob);
-
-        bytes memory add = abi.encodeCall(IIdentityAdmin.addSession, (_identity(GITHUB, BOB), _key(BOB_PK), _admin()));
-        _run(w, _two(_linkX(w, GITHUB, BOB, "", _admin()), _x(w, 0, add)));
-        assertTrue(IWebWallet(w).isLinked(_identity(GITHUB, BOB)), "control: link only");
-        assertEq(IWebWallet(w).sessionOf(_key(BOB_PK)).identity, _identity(GITHUB, BOB), "control: addSession");
-    }
-
     /// Transaction data that is not canonical, a proof naming no id, and a fee off the quote are refused.
     function test_malformedProofsAreRefused() public {
         bytes memory k = _key(ALICE2_PK);
@@ -196,7 +183,8 @@ contract WalletRegistryCheckTest is WalletBase {
         assertFalse(registry.spentDigests(_digestOf(payload)), "spent");
     }
 
-    /// Calling the check directly spends only a proof naming the caller, and no wallet records it.
+    /// Calling the check directly spends only a proof naming the caller; the registry names it the identity's wallet,
+    /// and no wallet records it.
     function test_aDirectCheckSpendsOnlyTheCallersOwnProof() public {
         bytes memory forW = _loginPayload(w, mallory, X, ALICE, _key(MALLORY_PK), _admin());
         vm.prank(mallory);
@@ -213,6 +201,7 @@ contract WalletRegistryCheckTest is WalletBase {
             "Checked"
         );
         assertTrue(registry.spentDigests(_digestOf(own)), "own proof unspent");
+        assertEq(registry.walletFor(X, MALLORY), mallory, "no entry");
         assertEq(IWebWallet(w).sessionOf(_key(MALLORY_PK)).identity, bytes32(0), "a wallet recorded it");
     }
 
@@ -226,6 +215,34 @@ contract WalletRegistryCheckTest is WalletBase {
         vm.prank(mallory);
         vm.expectPartialRevert(bytes4(keccak256("OwnableUnauthorizedAccount(address)")));
         UUPSUpgradeable(address(registry)).upgradeToAndCall(next, "");
+    }
+
+    /// The owner points the registry at the factory of its wallets, never at none; nobody else can. Until then an
+    /// identity's own wallet takes no login, named or not.
+    function test_theOwnerSetsTheFactory() public {
+        assertEq(address(registry.factory()), address(factory), "the factory");
+        vm.prank(mallory);
+        vm.expectPartialRevert(bytes4(keccak256("OwnableUnauthorizedAccount(address)")));
+        registry.setFactory(factory);
+        vm.startPrank(owner);
+        vm.expectRevert(IWalletRegistry.ZeroAddress.selector);
+        registry.setFactory(IWalletFactory(address(0)));
+        vm.expectEmit(address(registry));
+        emit IWalletRegistry.FactoryConfigured(address(factory));
+        registry.setFactory(factory);
+        bytes memory init = abi.encodeCall(IWalletRegistry.initialize, (owner, proofVerifier));
+        IWalletRegistry bare =
+            IWalletRegistry(address(new ERC1967Proxy(deployCode("WalletRegistry.sol:WalletRegistry"), init)));
+        vm.stopPrank();
+        address own = factory.createWallet(GITHUB, BOB, 0);
+        bytes memory login = _loginPayload(own, own, GITHUB, BOB, _key(BOB_PK), _admin());
+        vm.prank(own);
+        vm.expectRevert(bytes(""));
+        bare.check(ADD, GITHUB, V1, login, own, _ph(_admin()));
+        login = _payload(GITHUB, BOB, ADD, abi.encode(vm.getChainId(), 0, 0, _key(BOB_PK), _ph(_admin())));
+        vm.prank(own);
+        vm.expectRevert(bytes(""));
+        bare.check(ADD, GITHUB, V1, login, own, _ph(_admin()));
     }
 
     /// The owner points the registry at another Proof Verifier, never at none; nobody else can.

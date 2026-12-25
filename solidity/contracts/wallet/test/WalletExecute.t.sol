@@ -182,7 +182,7 @@ contract WalletExecuteTest is WalletSuite {
         assertEq(IWebWallet(w).sessionOf(_key(NEW_PK)).identity, bytes32(0), "the session was not revoked");
     }
 
-    // ─── The genesis bootstrap ──────────────────────────────────────
+    // ─── The first session ──────────────────────────────────────────
 
     /// The first session comes from any OAuth client's proof, and signs at once.
     function test_aFirstSessionFromAnyClientSignsAtOnce() public {
@@ -191,17 +191,8 @@ contract WalletExecuteTest is WalletSuite {
         proofVerifier.setVerifier(X, V1, other);
         address w = _claim();
         assertEq(other.lastClient(), "another-app", "not the other client's proof");
-        assertEq(IWebWallet(w).sessionOf(_key(ALICE_PK)).activeAt, 0, "the first session is pending");
+        assertEq(IWebWallet(w).sessionOf(_key(ALICE_PK)).activeAt, _now() - 1, "the first session is pending");
         _runsBy(w, _one(_hitX()), _pks(ALICE_PK));
-    }
-
-    /// Without an admin policy, the genesis bootstrap adds no session.
-    function test_theBootstrapNeedsAnAdmin() public {
-        vm.prank(relayer);
-        address w = factory.createWallet(X, ALICE, 0);
-        bytes memory app = _one(_linkX(w, X, ALICE, _key(APP_PK), _hitOnly()));
-        _refuses(w, app, _direct(w, _pks(APP_PK), app, true), IWebWallet.LinkSessionRefused.selector);
-        assertFalse(IWebWallet(w).hadSession(), "a session was added");
     }
 
     // ─── The nonce ──────────────────────────────────────────────────
@@ -757,8 +748,8 @@ contract WalletExecuteTest is WalletSuite {
     }
 }
 
-/// @notice Onboarding in one `createAndExecute`: the batch Alice's first session K signs links K from a genesis
-///         Operation List proof, binds her handle, claims the escrow, repays the relayer and adds a bot's session.
+/// @notice Onboarding in one `createAndExecute`: the batch Alice's first session K signs adds K by the login of
+///         an Operation List proof, binds her handle, claims the escrow, repays the relayer and adds a bot's session.
 contract WalletOnboardingTest is WalletSuite {
     bytes32 internal constant HANDLE = keccak256("alice's handle node");
     uint16 internal constant V2 = 2;
@@ -772,8 +763,7 @@ contract WalletOnboardingTest is WalletSuite {
     address internal bob = makeAddr("bob");
     address internal w;
     bytes internal list;
-    bytes internal linkData;
-    uint256 internal linkFee;
+    uint256 internal loginFee;
 
     function setUp() public override {
         super.setUp();
@@ -796,17 +786,17 @@ contract WalletOnboardingTest is WalletSuite {
         proofVerifier.setVerifier(X, V2, IPlatformVerifier(address(paid)));
         vm.stopPrank();
         w = factory.walletAddress(X, ALICE, 0);
-        linkData = _txData(w, _key(ALICE_PK), _ph(_admin()));
+        bytes memory login = _txData(w, _key(ALICE_PK), _ph(_admin()));
         list = abi.encode(
             StubPlatformVerifier.StubPayload({
                 ceremonyVersion: 1,
                 operationDomain: OPERATIONS,
                 authorizationNonce: bytes32(uint256(1)),
-                transactionData: operationList(BIND, abi.encode(w), LINK, linkData)
+                transactionData: operationList(BIND, abi.encode(w), ADD, login)
             })
         );
-        linkFee = registry.quote(X, V2);
-        signedValue = linkFee;
+        loginFee = registry.quote(X, V2);
+        signedValue = loginFee;
         token = new TestERC20();
         vm.deal(bob, CLAIMED);
         token.mint(bob, CLAIMED);
@@ -818,8 +808,8 @@ contract WalletOnboardingTest is WalletSuite {
         vm.deal(relayer, 1 ether);
     }
 
-    function _link(uint256 value) internal view returns (Execution memory) {
-        return _x(w, value, abi.encodeCall(IIdentityAdmin.linkIdentity, (X, V2, list, _admin())));
+    function _login(uint256 value) internal view returns (Execution memory) {
+        return _x(w, value, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V2, list, _admin())));
     }
 
     function _bind(uint256 value) internal view returns (Execution memory) {
@@ -827,15 +817,15 @@ contract WalletOnboardingTest is WalletSuite {
             _x(address(identities), value, abi.encodeCall(IdentityRegistry.bindPrivately, (X, V2, list, 0, address(0))));
     }
 
-    /// The batch for a wallet that does not exist yet. A bind after the link pays no second Notary Fee.
+    /// The batch for a wallet that does not exist yet. A bind after the login pays no second Notary Fee.
     function _onboarding(uint256 bindFee) internal view returns (bytes memory) {
         address[] memory tokens = new address[](2);
         (tokens[0], tokens[1]) = (NATIVE_TOKEN, address(token));
         Execution[] memory x = new Execution[](5);
-        x[0] = _link(linkFee);
+        x[0] = _login(loginFee);
         x[1] = _bind(bindFee);
         x[2] = _x(address(escrow), 0, abi.encodeCall(HandleEscrow.claim, (HANDLE, tokens, w)));
-        x[3] = _x(relayer, linkFee + bindFee, "");
+        x[3] = _x(relayer, loginFee + bindFee, "");
         x[4] = _x(w, 0, abi.encodeCall(IIdentityAdmin.addSession, (_identity(X, ALICE), _key(BOT_PK), _hitOnly())));
         return abi.encode(x);
     }
@@ -860,13 +850,13 @@ contract WalletOnboardingTest is WalletSuite {
         (address holder,) = identities.handleBinding(HANDLE);
         assertEq(holder, w, "handle not bound to the wallet");
         assertEq(escrow.escrowed(HANDLE, NATIVE_TOKEN) + escrow.escrowed(HANDLE, address(token)), 0, "left in escrow");
-        assertEq(w.balance, CLAIMED - linkFee, "wallet native");
+        assertEq(w.balance, CLAIMED - loginFee, "wallet native");
         assertEq(token.balanceOf(w), CLAIMED, "wallet token");
         assertEq(relayer.balance, 1 ether, "the relayer is not even");
         assertEq(address(factory).balance, 0, "value left in the factory");
         assertEq(_nonce(w), 1, "nonce");
         IIdentityAdmin.Session memory k = IWebWallet(w).sessionOf(_key(ALICE_PK));
-        assertTrue(k.admin && !k.byProof && k.activeAt == 0, "K is not the first session");
+        assertTrue(k.admin && !k.byProof && k.activeAt == _now() - 1, "K is not the first session");
         IIdentityAdmin.Session memory bot = IWebWallet(w).sessionOf(_key(BOT_PK));
         assertEq(bot.identity, _identity(X, ALICE), "no bot session");
         assertTrue(!bot.admin && !bot.byProof && bot.activeAt == _now(), "the bot session");
@@ -876,24 +866,6 @@ contract WalletOnboardingTest is WalletSuite {
         _refuses(w, hit, _direct(w, _pks(BOT_PK), hit, true), NOT_SIGNED);
         vm.warp(_now() + 1);
         _runs(w, hit, _direct(w, _pks(BOT_PK), hit, true));
-    }
-
-    /// The bind pays the Notary Fee and the link after it, with no value, takes the bind's claim.
-    function test_aLinkAfterTheBindTakesItsClaim() public {
-        address[] memory tokens = new address[](1);
-        tokens[0] = NATIVE_TOKEN;
-        Execution[] memory x = new Execution[](4);
-        (x[0], x[1]) = (_bind(FEE), _link(0));
-        x[2] = _x(address(escrow), 0, abi.encodeCall(HandleEscrow.claim, (HANDLE, tokens, w)));
-        x[3] = _x(relayer, FEE, "");
-        signedValue = FEE;
-        vm.expectCall(address(paid), abi.encodeWithSelector(IPlatformVerifier.verify.selector), 1);
-        bytes memory calls = abi.encode(x);
-        _send(calls, _signedBy(ALICE_PK, calls));
-        (address holder,) = identities.handleBinding(HANDLE);
-        assertEq(holder, w, "handle not bound to the wallet");
-        assertTrue(IWebWallet(w).sessionOf(_key(ALICE_PK)).admin, "K not linked");
-        assertEq(relayer.balance, 1 ether, "the relayer is not even");
     }
 
     /// A value fixed before the transaction reverts once another call verified the proof earlier in it; priced by
@@ -911,11 +883,11 @@ contract WalletOnboardingTest is WalletSuite {
         vm.expectCall(address(paid), abi.encodeWithSelector(IPlatformVerifier.verify.selector), 1);
         proofVerifier.verify{value: FEE}(X, V2, list);
         bytes memory fixedEarlier = _onboarding(0);
-        vm.expectRevert(abi.encodeWithSelector(CeremonyProofVerifier.WrongValue.selector, 0, linkFee));
+        vm.expectRevert(abi.encodeWithSelector(CeremonyProofVerifier.WrongValue.selector, 0, loginFee));
         _send(fixedEarlier, _signedBy(ALICE_PK, fixedEarlier));
 
-        linkFee = registry.quoteFor(X, V2, list);
-        assertEq(linkFee, 0, "quoteFor after the verification");
+        loginFee = registry.quoteFor(X, V2, list);
+        assertEq(loginFee, 0, "quoteFor after the verification");
         signedValue = 0;
         bytes memory priced = _onboarding(0);
         _send(priced, _signedBy(ALICE_PK, priced));

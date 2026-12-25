@@ -299,9 +299,11 @@ contract WebWallet is Account, ERC721Holder, ERC1155Holder, IWalletCore {
         }
     }
 
-    /// One call; `address(0)` is the wallet. A failure bubbles unwrapped, an empty one as `FailedCall`; under the try
-    /// exec type it is reported.
+    /// One call, never to the registry; `address(0)` is the wallet. A failure bubbles unwrapped, an empty one as
+    /// `FailedCall`; under the try exec type it is reported.
     function _call(uint256 i, address target, uint256 value, bytes memory data, bool tryExec) private {
+        // The registry takes the wallet's word for what it unlinks, and only `IdentityAdmin` speaks for it.
+        if (target == REGISTRY) revert IWebWallet.RegistryCallRefused();
         (bool ok, bytes memory returned) = (target == address(0) ? address(this) : target).call{value: value}(data);
         if (ok) return;
         if (!tryExec) {

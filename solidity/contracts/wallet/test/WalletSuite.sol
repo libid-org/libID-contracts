@@ -266,6 +266,11 @@ abstract contract WalletSuite is WalletBase {
         }
     }
 
+    /// The window of Alice's first session, which validation answers at quorum.
+    function _firstWindow(address w) internal view returns (uint256) {
+        return _window(IWebWallet(w).sessionOf(_key(ALICE_PK)).activeAt, 0);
+    }
+
     /// The wallet's answer for `op`, asked by the EntryPoint.
     function _answer(PackedUserOperation memory op) internal returns (uint256) {
         bytes32 h = IUserOpHash(EP).getUserOpHash(op);
@@ -485,7 +490,7 @@ abstract contract WalletSuite is WalletBase {
 
     // ─── Wallets ────────────────────────────────────────────────────
 
-    /// Alice's wallet whose genesis bootstrap added her session under `p`.
+    /// Alice's wallet whose first session is hers under `p`.
     function _claimWith(IIdentityAdmin.Policy memory p) internal returns (address) {
         return _claimAs(X, ALICE, 0, ALICE_PK, p);
     }

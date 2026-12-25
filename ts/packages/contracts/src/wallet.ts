@@ -123,7 +123,9 @@ export const REMOVE_SESSIONS_DOMAIN: Hex =
 /// `abi.encode(chainId, wallet, submitter, key, policyHash)`, where an empty
 /// `key` (a link only, or a removal) commits policy hash 0. `submitter` is the
 /// address that calls the wallet with the proof: the wallet itself for a link
-/// or for a login in its own batch.
+/// or for a login in its own batch. Under `ADD_SESSION_DOMAIN` a key with both
+/// addresses zero names the wallet that `WalletRegistry.walletFor` gives, which
+/// submits the login itself.
 export function walletTransactionData(
   chainId: number | bigint,
   wallet: Address,

@@ -20,7 +20,7 @@ import {IdentityRegistry} from "../../identity/IdentityRegistry.sol";
 import {AUTHORIZED_MODE, CALL_OVERHEAD, IIdentityAdmin, IWebWallet} from "../IWebWallet.sol";
 import {WalletBase} from "./WalletBase.sol";
 
-/// @notice Acceptance 2: one `createAndExecute` onboards on one real X list proof: link K and bind the handle.
+/// @notice Acceptance 2: one `createAndExecute` onboards on one real X list proof: add K and bind the handle.
 /// @dev The fixture's token session is re-signed by its test notary key with each new digest's code_verifier; the
 ///      circuit's own verifier checks the proof.
 contract WalletRealProofTest is WalletBase {
@@ -101,15 +101,15 @@ contract WalletRealProofTest is WalletBase {
         );
     }
 
-    /// The real onboarding's batch for `w`, its Notary Fee in `w`: link K, then bind the handle.
+    /// The real onboarding's batch for `w`, its Notary Fee in `w`: add K, then bind the handle.
     function _realOnboarding(address w) internal returns (Execution[] memory x) {
-        bytes memory linkData = _txData(w, _key(ALICE_PK), _ph(_admin()));
-        bytes memory list = _real(OPERATIONS, operationList(BIND, abi.encode(w), LINK, linkData));
+        bytes memory login = _txData(w, _key(ALICE_PK), _ph(_admin()));
+        bytes memory list = _real(OPERATIONS, operationList(BIND, abi.encode(w), ADD, login));
         uint256 fee = registry.quote(X, VX);
         vm.deal(w, fee);
         x = new Execution[](2);
-        x[0] = _x(w, fee, abi.encodeCall(IIdentityAdmin.linkIdentity, (X, VX, list, _admin())));
-        // The link verified this proof, so the bind pays no second Notary Fee.
+        x[0] = _x(w, fee, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, VX, list, _admin())));
+        // The login verified this proof, so the bind pays no second Notary Fee.
         x[1] = _x(address(identities), 0, abi.encodeCall(IdentityRegistry.bindPrivately, (X, VX, list, 0, address(0))));
     }
 
@@ -123,7 +123,7 @@ contract WalletRealProofTest is WalletBase {
 
         assertEq(identities.resolveId(idNode), w, "not bound");
         IIdentityAdmin.Session memory k = IWebWallet(w).sessionOf(_key(ALICE_PK));
-        assertTrue(k.admin && k.identity == _identity(X, idNode), "K is not the genesis session");
+        assertTrue(k.admin && k.identity == _identity(X, idNode), "K is not the first session");
         // forge-lint: disable-next-line(unsafe-typecast)
         uint256 gas = used.gasTotalUsed - uint64(used.gasRefunded);
         vm.snapshotValue("wallet-claim", "createAndExecute onboarding(real X proof, operation list)", gas);
@@ -158,7 +158,7 @@ contract WalletRealProofTest is WalletBase {
 
     /// The least gas the real onboarding runs on, each call's floor 1.25 times its gas as a relayer quotes it: the
     /// gas of the batch's prefix that ends with it, less the prefix before it. The empty prefix stops at the
-    /// signature check, which K, not yet linked, fails. Against it, the dearest floor for every call. The crate's
+    /// signature check, which K, not yet added, fails. Against it, the dearest floor for every call. The crate's
     /// bound on the gas that gives each call its floor covers the least gas.
     function test_theRealOnboardingsLeastGas() public {
         address w = factory.walletAddress(X, idNode, 0);
@@ -215,10 +215,10 @@ contract WalletRealProofTest is WalletBase {
     /// forge-config: gas.isolate = true
     function test_oneCreateAndExecuteOnboardsOnOneStubListProof() public {
         address w = factory.walletAddress(X, idNode, 0);
-        bytes memory linkData = _txData(w, _key(ALICE_PK), _ph(_admin()));
-        bytes memory list = _payload(X, idNode, OPERATIONS, operationList(BIND, abi.encode(w), LINK, linkData));
+        bytes memory login = _txData(w, _key(ALICE_PK), _ph(_admin()));
+        bytes memory list = _payload(X, idNode, OPERATIONS, operationList(BIND, abi.encode(w), ADD, login));
         Execution[] memory x = new Execution[](2);
-        x[0] = _x(w, 0, abi.encodeCall(IIdentityAdmin.linkIdentity, (X, V1, list, _admin())));
+        x[0] = _x(w, 0, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V1, list, _admin())));
         x[1] = _x(address(identities), 0, abi.encodeCall(IdentityRegistry.bindPrivately, (X, V1, list, 0, address(0))));
         bytes memory data = _signedAt(w, 1, _pks(ALICE_PK), abi.encode(x), false);
         vm.prank(relayer, relayer);

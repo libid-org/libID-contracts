@@ -1,6 +1,8 @@
 {
-  "AUTHORIZED batch hit(), below quorum": "140809",
-  "AUTHORIZED batch hit(), quorum": "117686",
-  "UserOperation hit(), below quorum": "229188",
-  "UserOperation hit(), quorum": "175094"
+  "AUTHORIZED batch hit(), below quorum": "140840",
+  "AUTHORIZED batch hit(), quorum": "117757",
+  "AUTHORIZED batch linkIdentity(stub proof)": "552609",
+  "UserOperation hit(), below quorum": "229219",
+  "UserOperation hit(), quorum": "175595",
+  "addSessionByLogin(stub proof), a used wallet": "269318"
 }

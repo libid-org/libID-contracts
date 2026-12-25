@@ -291,7 +291,11 @@ A link or login proof commits `walletTransactionData(chainId, wallet,
 submitter, key, policy)` under one of `LINK_IDENTITY_DOMAIN`,
 `ADD_SESSION_DOMAIN` and `REMOVE_SESSIONS_DOMAIN`; an empty key commits policy
 hash 0. The submitter is the address that calls the wallet with the proof:
-the wallet itself for a link or for a login in its own batch.
+the wallet itself for a link or for a login in its own batch. A login under
+`ADD_SESSION_DOMAIN` may name no wallet: with a key and the zero address for
+both, it goes to the wallet `WalletRegistry.walletFor(platformId, idNode)`
+gives, which submits it itself. So an app can ask for the login before it
+knows who signs in.
 
 ## Normalizing a handle locally
 

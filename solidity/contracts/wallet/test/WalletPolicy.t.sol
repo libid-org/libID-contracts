@@ -740,7 +740,7 @@ contract WalletPolicyTest is WalletSuite {
         _addApp(APP_PK, unscoped);
         bytes memory empty = _callData(new Execution[](0));
         assertEq(_answer(_opWith(_pks(APP_PK), empty, new IWalletCore.CallProof[](0), uint48(_now()))), 1, "below");
-        assertEq(_answer(_opAtQuorum(_pks(ALICE_PK), empty)), 0, "at quorum");
+        assertEq(_answer(_opAtQuorum(_pks(ALICE_PK), empty)), _firstWindow(w), "at quorum");
     }
 
     /// A batch whose element offset is negative is no canonical batch: refused in validation, never reverting it.
@@ -959,7 +959,7 @@ contract WalletPolicyTest is WalletSuite {
         auth = abi.decode(op.signature, (IWalletCore.Authorization));
         auth.at = day0 + DAY;
         op.signature = abi.encode(auth);
-        assertEq(_answer(op), 0, "at quorum");
+        assertEq(_answer(op), _firstWindow(w), "at quorum");
     }
 
     // ─── ERC-1271 domain sets ───────────────────────────────────────

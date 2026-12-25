@@ -93,6 +93,13 @@ contract WalletLoginsTest is WalletSuite {
         IWebWallet(w).removeSessionsByLogin(platformId, V1, payload, _none());
     }
 
+    /// Dave's entry names `w`, which has not linked him: only the key's own check at an EIP-7702 account leaves this.
+    function _enterDave(address w) internal {
+        bytes memory payload = _linkPayload(w, GITHUB, DAVE, "", _none());
+        vm.prank(w);
+        registry.check(LINK, GITHUB, V1, payload, w, 0);
+    }
+
     function _loginAdd(address w, bytes32 platformId, bytes32 idNode, uint256 pk, IIdentityAdmin.Policy memory p)
         internal
     {
@@ -344,15 +351,6 @@ contract WalletLoginsTest is WalletSuite {
     }
 
     // ─── A login in its own batch ───────────────────────────────────
-
-    /// `w`'s own login of `(platformId, idNode)` adding `pk` under `p`, as a call of its batch.
-    function _loginX(address w, bytes32 platformId, bytes32 idNode, uint256 pk, IIdentityAdmin.Policy memory p)
-        internal
-        returns (Execution memory)
-    {
-        bytes memory payload = _loginPayload(w, w, platformId, idNode, _key(pk), p);
-        return _x(w, 0, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (platformId, V1, payload, p)));
-    }
 
     function _three(Execution memory a, Execution memory b, Execution memory c) internal pure returns (bytes memory) {
         Execution[] memory x = new Execution[](3);
@@ -633,6 +631,7 @@ contract WalletLoginsTest is WalletSuite {
 
     function test_refusedRemovals() public {
         address w = _wallet(2, 2);
+        _enterDave(w);
         bytes memory good = _txData(w, mallory, "", 0);
         bytes4 bad = IWalletRegistry.BadTransactionData.selector;
         bytes4 notLinked = IWebWallet.NotLinked.selector;
@@ -666,7 +665,12 @@ contract WalletLoginsTest is WalletSuite {
             abi.encodeWithSelector(notLinked, _identity(GITHUB, DAVE))
         );
         rows[4] = Row(
-            "Bob's id on another platform", X, BOB, REMOVE, good, abi.encodeWithSelector(notLinked, _identity(X, BOB))
+            "Bob's id on another platform",
+            X,
+            BOB,
+            REMOVE,
+            good,
+            abi.encodeWithSelector(IWalletRegistry.IdentityElsewhere.selector, address(0))
         );
         rows[5] = Row("a link proof", GITHUB, BOB, LINK, addData, abi.encodeWithSelector(domain, LINK));
         rows[6] = Row(
@@ -682,6 +686,7 @@ contract WalletLoginsTest is WalletSuite {
 
     function test_refusedAdds() public {
         address w = _wallet(2, 2);
+        _enterDave(w);
         vm.prank(relayer);
         address fresh = factory.createWallet(X, CAROL, 0);
         Row[] memory rows = new Row[](2);
@@ -702,12 +707,12 @@ contract WalletLoginsTest is WalletSuite {
             abi.encodeWithSelector(IOperationLists.ForeignOperationDomain.selector, REMOVE)
         );
         _rows(w, rows, true);
-        // A wallet that never had a session takes its first one from its own bootstrap only.
+        // A wallet that never had a session takes its first one from its own batch only, and has no entry to remove at.
         bytes memory payload = _loginPayload(fresh, address(this), X, CAROL, _key(NEW_PK), _admin());
         vm.expectRevert(IWebWallet.FirstSessionRefused.selector);
         IWebWallet(fresh).addSessionByLogin(X, V1, payload, _admin());
         payload = _payload(X, CAROL, REMOVE, _txData(fresh, address(this), _key(NEW_PK), _ph(_admin())));
-        vm.expectRevert(IWebWallet.FirstSessionRefused.selector);
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.IdentityElsewhere.selector, address(0)));
         IWebWallet(fresh).removeSessionsByLogin(X, V1, payload, _admin());
     }
 
@@ -821,7 +826,7 @@ contract WalletLoginsTest is WalletSuite {
     // ─── Operation Lists ────────────────────────────────────────────
 
     function _linkData(address w) internal view returns (bytes memory) {
-        return _txData(w, _key(ALICE_PK), _ph(_admin()));
+        return _txData(w, "", 0);
     }
 
     /// The fresh wallet's own link of `payload`.
@@ -845,17 +850,19 @@ contract WalletLoginsTest is WalletSuite {
         vm.prank(owner);
         identities.setProofVerifier(IProofVerifier(address(proofVerifier)));
         address w = _fresh();
-        bytes memory link = _linkData(w);
-        bytes memory payload = _payload(X, ALICE, OPERATIONS, operationList(BIND, abi.encode(w), LINK, link));
-        _ownLink(w, payload);
+        bytes memory login = _txData(w, _key(ALICE_PK), _ph(_admin()));
+        bytes memory payload = _payload(X, ALICE, OPERATIONS, operationList(BIND, abi.encode(w), ADD, login));
+        bytes memory add = abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V1, payload, _admin()));
+        _runsBy(w, _then(_x(w, 0, add)), _pks(ALICE_PK));
         vm.prank(w);
         identities.bindPrivately(X, V1, payload, 0, address(0));
         bytes32 digest = _digestOf(payload);
         assertLe(IWebWallet(w).sessionOf(_key(ALICE_PK)).activeAt, _now(), "no active first session");
         assertEq(identities.resolveId(ALICE), w, "not bound");
         assertTrue(registry.spentDigests(digest) && identities.digestSpent(digest), "not spent at both");
+        vm.prank(w);
         vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.DigestSpent.selector, digest));
-        _ownLink(w, payload);
+        IWebWallet(w).addSessionByLogin(X, V1, payload, _admin());
         vm.prank(w);
         vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.DigestAlreadySpent.selector, digest));
         identities.bindPrivately(X, V1, payload, 0, address(0));
@@ -922,15 +929,15 @@ contract WalletLoginsTest is WalletSuite {
     function test_entriesForTwoChainsAreAcceptedOnEach() public {
         address w = _fresh();
         (uint256 a, uint256 b) = (vm.getChainId(), vm.getChainId() + 1);
-        bytes memory dataA = abi.encode(a, w, w, _key(ALICE_PK), _ph(_admin()));
-        bytes memory dataB = abi.encode(b, w, w, _key(ALICE_PK), _ph(_admin()));
+        bytes memory dataA = abi.encode(a, w, w, "", 0);
+        bytes memory dataB = abi.encode(b, w, w, "", 0);
         bytes memory payload = _payload(X, ALICE, OPERATIONS, operationList(LINK, dataB, LINK, dataA));
         uint256 fresh = vm.snapshotState();
         _ownLink(w, payload);
-        assertEq(IWebWallet(w).sessionOf(_key(ALICE_PK)).identity, _identity(X, ALICE), "not linked on A");
+        assertTrue(registry.spentDigests(_digestOf(payload)), "not accepted on A");
         vm.revertToState(fresh);
         vm.chainId(b);
         _ownLink(w, payload);
-        assertEq(IWebWallet(w).sessionOf(_key(ALICE_PK)).identity, _identity(X, ALICE), "not linked on B");
+        assertTrue(registry.spentDigests(_digestOf(payload)), "not accepted on B");
     }
 }

@@ -192,9 +192,11 @@ contract WalletAbiTest is WalletBase {
         assertEq(vm.load(w, STATE_SLOT), IWebWallet(w).epoch(), "the state namespace starts with the epoch");
     }
 
-    /// The selectors other releases and the forwarder call are frozen.
+    /// The selectors other releases, the registry and the forwarder call are frozen.
     function test_frozenSelectors() public pure {
         assertEq(IWalletRegistry.check.selector, bytes4(0xfd606387), "registry check");
+        assertEq(IWalletRegistry.forget.selector, bytes4(0x755e3bbe), "registry forget");
+        assertEq(IIdentityAdmin.genesisIdentity.selector, bytes4(0xa4c1d4f4), "genesisIdentity");
         assertEq(IWalletFactory.latest.selector, bytes4(0x52bfe789), "factory latest");
         assertEq(IWalletFactory.release.selector, bytes4(0x41fbbc31), "factory release");
         assertEq(IWalletCore.reset.selector, bytes4(0x12a20190), "reset");
@@ -315,12 +317,12 @@ contract WalletAbiTest is WalletBase {
         assertEq(keyed, abi.encode(block.chainid, w, submitter, key, policyHash), "keyed");
         assertEq(keyless, abi.encode(block.chainid, w, submitter, "", bytes32(0)), "keyless");
 
-        bytes memory payload = _payload(X, ALICE, ADD, keyed);
-        vm.prank(w);
-        assertEq(registry.check(ADD, X, V1, payload, submitter, policyHash).key, key, "the registry's key");
-        payload = _payload(X, ALICE, LINK, keyless);
+        bytes memory payload = _payload(X, ALICE, LINK, keyless);
         vm.prank(w);
         assertEq(registry.check(LINK, X, V1, payload, submitter, policyHash).key, bytes(""), "a link's key");
+        payload = _payload(X, ALICE, ADD, keyed);
+        vm.prank(w);
+        assertEq(registry.check(ADD, X, V1, payload, submitter, policyHash).key, key, "the registry's key");
     }
 
     function _erc7201(string memory id) internal pure returns (bytes32) {

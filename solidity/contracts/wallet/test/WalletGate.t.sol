@@ -28,6 +28,9 @@ contract WalletGateTest is WalletBase {
         Gate gate;
     }
 
+    /// Linked at the EIP-7702 account, since Alice's identity is `w`'s.
+    bytes32 internal constant DAVE = keccak256("dave's X id node");
+
     address internal w;
     bytes32 internal matured;
 
@@ -181,19 +184,19 @@ contract WalletGateTest is WalletBase {
         uint256 keyPk = 0x7702;
         address a = vm.addr(keyPk);
         address fwd = deployCode("WalletForwarder.sol:WalletForwarder", abi.encode(address(factory)));
-        bytes memory add = abi.encodeCall(IIdentityAdmin.addSession, (_identity(X, ALICE), _key(ALICE_PK), _admin()));
-        bytes memory onboarding = _two(_linkX(a, X, ALICE, "", _admin()), _x(a, 0, add));
+        bytes memory add = abi.encodeCall(IIdentityAdmin.addSession, (_identity(X, DAVE), _key(ALICE_PK), _admin()));
+        bytes memory onboarding = _two(_linkX(a, X, DAVE, "", _admin()), _x(a, 0, add));
         vm.signAndAttachDelegation(fwd, keyPk);
         vm.prank(a, a);
         IWebWallet(a).reset(onboarding);
         vm.warp(_now() + 1);
         w = a;
         bytes32[] memory apps = new bytes32[](1);
-        bytes memory set = abi.encodeCall(IIdentityAdmin.setAppList, (_identity(X, ALICE), apps));
+        bytes memory set = abi.encodeCall(IIdentityAdmin.setAppList, (_identity(X, DAVE), apps));
         bytes memory data = _signed(a, _pks(ALICE_PK), _one(_x(a, 0, set)));
         vm.prank(a, a);
         IWebWallet(a).execute(AUTHORIZED_MODE, data);
-        assertEq(IWebWallet(a).appList(_identity(X, ALICE)).length, 1, "control: the key's quorum batch did not run");
+        assertEq(IWebWallet(a).appList(_identity(X, DAVE)).length, 1, "control: the key's quorum batch did not run");
         _rootAndSpecialChangeNothing(a);
     }
 

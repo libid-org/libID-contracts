@@ -42,28 +42,23 @@ contract IdentityAdmin is IIdentityAdmin {
 
     // ─── Identities and sessions ────────────────────────────────────
 
-    /// Links the proven identity. Its key becomes a session only at a factory wallet's genesis bootstrap: the
-    /// genesis identity's admin session, active at once, while the wallet never had a session.
+    /// Links the proven identity, with no key.
     function linkIdentity(
         bytes32 platformId,
         uint16 verifierVersion,
         bytes calldata payload,
         IIdentityAdmin.Policy calldata policy
     ) external payable onlySelf {
-        (bytes32 rulesHash, bytes32 policyHash) = _hashes(policy);
+        (, bytes32 policyHash) = _hashes(policy);
         IWalletRegistry.Checked memory c =
             _check(LINK_IDENTITY_DOMAIN, platformId, verifierVersion, payload, policyHash);
+        if (c.key.length != 0) revert IWebWallet.LinkSessionRefused();
         WalletStorage.link(platformId, c.identity);
-        if (c.key.length == 0) return;
-        WalletStorage.EpochState storage s = WalletStorage.state();
-        if (s.platformId == 0 || s.hadSession || !policy.admin || c.identity != identityOf(s.platformId, s.idNode)) {
-            revert IWebWallet.LinkSessionRefused();
-        }
-        _add(c.identity, c.key, policy, 0, false, rulesHash, policyHash);
     }
 
     /// The submitter a login names: the login of a linked identity adds its session, from the next second, or from
-    /// this one when the wallet's batch sends it at its head.
+    /// this one when the wallet's batch sends it at its head. There it also adds a factory wallet's first session: its
+    /// genesis identity's, with an admin policy.
     function addSessionByLogin(
         bytes32 platformId,
         uint16 verifierVersion,
@@ -284,6 +279,10 @@ contract IdentityAdmin is IIdentityAdmin {
         return IWebWallet(address(this)).FACTORY();
     }
 
+    function _registry() private view returns (IWalletRegistry) {
+        return IWalletRegistry(IWebWallet(address(this)).REGISTRY());
+    }
+
     /// The policy's rules hash, and its policy hash.
     function _hashes(IIdentityAdmin.Policy calldata policy)
         private
@@ -302,12 +301,11 @@ contract IdentityAdmin is IIdentityAdmin {
         bytes calldata payload,
         bytes32 policyHash
     ) private returns (IWalletRegistry.Checked memory) {
-        return IWalletRegistry(IWebWallet(address(this)).REGISTRY()).check{value: msg.value}(
-            domain, platformId, verifierVersion, payload, msg.sender, policyHash
-        );
+        return _registry().check{value: msg.value}(domain, platformId, verifierVersion, payload, msg.sender, policyHash);
     }
 
-    /// A login's session: of a linked identity, never the first, from an app on the identity's list.
+    /// A login's session: of a linked identity, from an app on the identity's list. The first is a factory wallet's
+    /// genesis identity's admin session, from the head of the wallet's own batch, and is not `byProof`.
     function _login(
         IWalletRegistry.Checked memory c,
         IIdentityAdmin.Policy calldata policy,
@@ -315,7 +313,14 @@ contract IdentityAdmin is IIdentityAdmin {
         bytes32 policyHash
     ) private {
         WalletStorage.EpochState storage s = WalletStorage.state();
-        if (!s.hadSession) revert IWebWallet.FirstSessionRefused();
+        // A login add the wallet itself sends at the head of its own batch signs that batch: its proof grants now
+        // what it grants a second later.
+        bool head = msg.sender == address(this) && WalletTransient.get(WalletTransient.LOGINS_FIRST);
+        bool first = !s.hadSession;
+        if (first) {
+            bool genesis = s.platformId != 0 && c.identity == identityOf(s.platformId, s.idNode);
+            if (!head || !genesis || !policy.admin) revert IWebWallet.FirstSessionRefused();
+        }
         bytes32[] storage apps = s.appLists[c.identity];
         uint256 n = apps.length;
         if (n != 0) {
@@ -324,11 +329,7 @@ contract IdentityAdmin is IIdentityAdmin {
             while (i < n && apps[i] != app) ++i;
             if (i == n) revert IWebWallet.AppNotListed(app);
         }
-        // A login add the wallet itself sends at the head of its own batch signs that batch: its proof grants now
-        // what it grants a second later.
-        uint48 activeAt =
-            msg.sender == address(this) && WalletTransient.get(WalletTransient.LOGINS_FIRST) ? _now() - 1 : _now();
-        _add(c.identity, c.key, policy, activeAt, true, rulesHash, policyHash);
+        _add(c.identity, c.key, policy, head ? _now() - 1 : _now(), !first, rulesHash, policyHash);
     }
 
     /// Adds a session that signs after `activeAt`, under `policy` and its hashes.
@@ -426,6 +427,7 @@ contract IdentityAdmin is IIdentityAdmin {
         ++s.rootEpoch;
         if (genesis || keepLink) return;
         l.linked = false;
+        _registry().forget(identity);
         if (--s.platformCounts[l.platformId].links == 0) --s.platforms;
         emit IWebWallet.IdentityUnlinked(identity);
         if (s.threshold > s.platforms) {

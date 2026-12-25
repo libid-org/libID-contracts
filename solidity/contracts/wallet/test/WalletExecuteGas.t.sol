@@ -7,7 +7,8 @@ import {IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfac
 import {AUTHORIZED_MODE, IWebWallet} from "../IWebWallet.sol";
 import {WalletSuite} from "./WalletSuite.sol";
 
-/// @notice What one `hit()` costs on a factory wallet, by path: a whole transaction, gas used less the refund.
+/// @notice What one `hit()` costs on a factory wallet, by path, and a login and a link on stub proofs: a whole
+///         transaction, gas used less the refund.
 contract WalletExecuteGasTest is WalletSuite {
     /// forge-config: gas.isolate = true
     function test_aUserOperationAtQuorum() public {
@@ -34,6 +35,29 @@ contract WalletExecuteGasTest is WalletSuite {
         _measureBatch(_belowWallet(), BOT_PK, true, "AUTHORIZED batch hit(), below quorum");
     }
 
+    /// A relayer's login on a wallet that has a session.
+    /// forge-config: gas.isolate = true
+    function test_aLoginOnAUsedWallet() public {
+        address w = _claim();
+        bytes memory payload = _loginPayload(w, relayer, X, ALICE, _key(ALICE2_PK), _admin());
+        vm.prank(relayer, relayer);
+        IWebWallet(w).addSessionByLogin(X, V1, payload, _admin());
+        _snapshot("addSessionByLogin(stub proof), a used wallet");
+        assertEq(IWebWallet(w).sessionOf(_key(ALICE2_PK)).identity, _identity(X, ALICE), "no session");
+    }
+
+    /// The wallet's own batch links a second identity.
+    /// forge-config: gas.isolate = true
+    function test_aLink() public {
+        address w = _claim();
+        vm.warp(_now() + 1);
+        bytes memory data = _signed(w, _pks(ALICE_PK), _one(_linkX(w, GITHUB, BOB, "", _admin())));
+        vm.prank(relayer, relayer);
+        IWebWallet(w).execute(AUTHORIZED_MODE, data);
+        _snapshot("AUTHORIZED batch linkIdentity(stub proof)");
+        assertTrue(IWebWallet(w).isLinked(_identity(GITHUB, BOB)), "not linked");
+    }
+
     /// Alice's wallet with Bot's `hit()`-only session, active.
     function _belowWallet() internal returns (address w) {
         w = _claim();
@@ -57,8 +81,12 @@ contract WalletExecuteGasTest is WalletSuite {
     }
 
     function _record(string memory name) internal {
-        Vm.Gas memory used = vm.lastFrameGas();
+        _snapshot(name);
         assertEq(target.calls(), 1, "hit() did not run");
+    }
+
+    function _snapshot(string memory name) internal {
+        Vm.Gas memory used = vm.lastFrameGas();
         // forge-lint: disable-next-line(unsafe-typecast)
         vm.snapshotValue("wallet-execute", name, used.gasTotalUsed - uint64(used.gasRefunded));
     }

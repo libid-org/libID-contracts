@@ -193,7 +193,9 @@ Other entry points:
   `Policy::policy_hash` with `Rules::sort_allowances`; the link
   and login operation domains (`LINK_IDENTITY_DOMAIN`, `ADD_SESSION_DOMAIN`,
   `REMOVE_SESSIONS_DOMAIN`) and the `transaction_data` their proofs commit,
-  naming the submitter that calls the wallet with them. `encode_executions`
+  naming the submitter that calls the wallet with them; a login with a key and
+  two zero addresses goes to the wallet `WalletRegistry.walletFor` gives.
+  `encode_executions`
   and `decode_executions` are the ERC-7579 batch codec; the decoder refuses
   a batch the wallet would refuse as non-canonical.
   `ExecuteMessage::from_authorized_data` decodes `data` and refuses it

@@ -7,6 +7,7 @@ import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.s
 
 import {IWalletFactory} from "../IWalletFactory.sol";
 import {IWalletForwarder} from "../IWalletForwarder.sol";
+import {IWalletRegistry} from "../IWalletRegistry.sol";
 import {AUTHORIZED_MODE, IIdentityAdmin, IWalletCore, IWebWallet} from "../IWebWallet.sol";
 import {CallTarget, IUserOpHash, WalletBase} from "./WalletBase.sol";
 
@@ -219,7 +220,7 @@ contract WalletResetTest is WalletBase {
     /// L1: the epoch is the domain's `salt`, so a `reset` retires every earlier Execute, UserOperation and
     /// ERC-7739 signature, even when the key adds the same session key again.
     function test_aResetRetiresEverySignatureBeforeIt() public {
-        _assertDomain(_claim(), 0, 0);
+        _assertDomain(_claimAs(GITHUB, BOB, 0, BOB_PK), 0, 0);
         _onboard();
         bytes32 old = IWebWallet(a).epoch();
         _assertDomain(a, old, 0);
@@ -394,7 +395,7 @@ contract WalletResetTest is WalletBase {
         vm.prank(mallory, mallory);
         vm.expectRevert(abi.encodeWithSelector(IWebWallet.AccountUnauthorized.selector, mallory));
         IWebWallet(a).execute(MODE_SINGLE, hit);
-        address w = _claim();
+        address w = _claimAs(GITHUB, BOB, 0, BOB_PK);
         vm.prank(relayer, relayer);
         vm.expectRevert(abi.encodeWithSelector(IWebWallet.AccountUnauthorized.selector, relayer));
         IWebWallet(w).execute(MODE_SINGLE, hit);
@@ -404,7 +405,7 @@ contract WalletResetTest is WalletBase {
         assertEq(target.calls(), 1, "the key's default mode");
     }
 
-    /// A1: no genesis bootstrap on a forwarder account, and a login is never the first session.
+    /// A1: on a forwarder account neither a link nor a login, at the head of a batch or not, adds the first session.
     function test_noFirstSessionWithoutTheKeysAddSession() public {
         _delegateTo(fwd);
         bytes memory keyed = _one(_linkX(a, X, ALICE, _key(ALICE_PK), _admin()));
@@ -416,6 +417,9 @@ contract WalletResetTest is WalletBase {
         vm.prank(relayer);
         vm.expectRevert(IWebWallet.FirstSessionRefused.selector);
         IWebWallet(a).addSessionByLogin(X, V1, login, _admin());
+        bytes memory own = _signed(a, _pks(ALICE_PK), _one(_loginX(a, X, ALICE, ALICE_PK, _admin())));
+        vm.expectRevert(IWebWallet.FirstSessionRefused.selector);
+        IWebWallet(a).execute(AUTHORIZED_MODE, own);
         // A stranger's batch adding her own session signs only from the next second: still refused.
         Execution[] memory x = new Execution[](2);
         x[0] = _linkX(a, X, MALLORY, "", _admin());
@@ -425,6 +429,41 @@ contract WalletResetTest is WalletBase {
         vm.expectRevert(IWebWallet.ExecutionNotSigned.selector);
         IWebWallet(a).execute(AUTHORIZED_MODE, data);
         assertEq(IWebWallet(a).sessionOf(_key(MALLORY_PK)).identity, bytes32(0), "a stranger's first session");
+    }
+
+    /// The registry's entry names the account: a login that names no wallet reaches it. `reset` drops the link and
+    /// keeps the entry, so Alice links again here, or her login releases the identity to her own wallet.
+    function test_aResetKeepsTheEntryUntilItIsReleased() public {
+        _onboard();
+        bytes memory login = _payload(X, ALICE, ADD, abi.encode(vm.getChainId(), 0, 0, _key(BOB_PK), _ph(_admin())));
+        _run(a, _one(_x(a, 0, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V1, login, _admin())))));
+        assertTrue(IWebWallet(a).sessionOf(_key(BOB_PK)).byProof, "the login did not reach the account");
+
+        _reset(abi.encode(new Execution[](0)));
+        address own = factory.createWallet(X, ALICE, 0);
+        bytes memory data = _signed(own, _pks(ALICE2_PK), _one(_loginX(own, X, ALICE, ALICE2_PK, _admin())));
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.IdentityElsewhere.selector, a));
+        IWebWallet(own).execute(AUTHORIZED_MODE, data);
+        uint256 state = vm.snapshotState();
+        _reset(_onboarding());
+        assertTrue(IWebWallet(a).isLinked(_identity(X, ALICE)), "the account cannot link again");
+        vm.revertToState(state);
+
+        bytes memory removal = _payload(X, ALICE, REMOVE, _txData(a, relayer, "", 0));
+        vm.prank(relayer);
+        registry.release(X, V1, removal);
+        data = _signed(own, _pks(ALICE2_PK), _one(_loginX(own, X, ALICE, ALICE2_PK, _admin())));
+        IWebWallet(own).execute(AUTHORIZED_MODE, data);
+        assertTrue(IWebWallet(own).sessionOf(_key(ALICE2_PK)).admin, "the identity did not move");
+    }
+
+    /// Not even the batch of a `reset` calls the registry.
+    function test_aResetsBatchCannotCallTheRegistry() public {
+        _delegateTo(fwd);
+        bytes memory call = _one(_x(address(registry), 0, abi.encodeCall(IWalletRegistry.forget, (0))));
+        vm.prank(a, a);
+        vm.expectRevert(IWebWallet.RegistryCallRefused.selector);
+        IWebWallet(a).reset(call);
     }
 
     /// Threshold 2 over X and GitHub. A keyed login removal leaves admins on X alone, short of the threshold; the
@@ -558,13 +597,14 @@ contract WalletResetTest is WalletBase {
 
     // ─── The key ────────────────────────────────────────────────────
 
-    /// Acceptance 4: the key's own call to the registry spends its proof and links nothing.
+    /// Acceptance 4: the key's own call to the registry names the account the identity's wallet and links nothing.
     function test_theKeysDirectCheckLinksNothing() public {
         _onboard();
         bytes memory payload = _linkPayload(a, GITHUB, BOB, "", _admin());
         vm.prank(a, a);
         registry.check(LINK, GITHUB, V1, payload, a, 0);
         assertTrue(registry.spentDigests(_digestOf(payload)), "the proof is unspent");
+        assertEq(registry.walletFor(GITHUB, BOB), a, "no entry");
         assertFalse(IWebWallet(a).isLinked(_identity(GITHUB, BOB)), "a direct check linked");
     }
 
@@ -578,8 +618,8 @@ contract WalletResetTest is WalletBase {
         assertEq(IWebWallet(a).isValidSignature(h, _highS(_sig65(KEY_PK, h))), bytes4(0xffffffff), "high s");
         assertTrue(_valid1271(a, 1, ALICE_PK, h), "the session");
 
-        address w = _claim();
-        assertEq(IWebWallet(w).isValidSignature(h, _sig65(ALICE_PK, h)), bytes4(0xffffffff), "a factory wallet");
+        address w = _claimAs(GITHUB, BOB, 0, BOB_PK);
+        assertEq(IWebWallet(w).isValidSignature(h, _sig65(BOB_PK, h)), bytes4(0xffffffff), "a factory wallet");
         address k = vm.addr(BOB_PK);
         vm.etch(k, w.code);
         vm.store(k, RELEASE_SLOT, vm.load(w, RELEASE_SLOT));

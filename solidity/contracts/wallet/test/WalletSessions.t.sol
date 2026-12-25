@@ -10,6 +10,7 @@ import {
     ERC7913WebAuthnVerifier
 } from "@openzeppelin/contracts/utils/cryptography/verifiers/ERC7913WebAuthnVerifier.sol";
 
+import {IWalletRegistry} from "../IWalletRegistry.sol";
 import {IIdentityAdmin, IWalletCore, IWebWallet} from "../IWebWallet.sol";
 import {IUserOpHash} from "./WalletBase.sol";
 import {WalletSuite} from "./WalletSuite.sol";
@@ -44,7 +45,7 @@ contract WalletSessionsTest is WalletSuite {
 
     // ─── Genesis and links ──────────────────────────────────────────
 
-    /// Creation links the genesis with no session; its link proof adds the first one; platforms count once.
+    /// Creation links the genesis with no session; its login adds the first one; platforms count once.
     function test_theGenesisLinksAndPlatformsCount() public {
         vm.prank(relayer);
         address fresh = factory.createWallet(GITHUB, BOB, 0);
@@ -189,7 +190,7 @@ contract WalletSessionsTest is WalletSuite {
         ];
         bytes4[2] memory errs = [IWebWallet.UnsupportedMode.selector, IWebWallet.NoncanonicalBatch.selector];
         for (uint256 i; i < calls.length; ++i) {
-            assertEq(_validate(w, calls[i], _pks(ALICE_PK)), 0, vm.toString(i));
+            assertEq(_validate(w, calls[i], _pks(ALICE_PK)), _firstWindow(w), vm.toString(i));
             uint256 n = _nonce(w);
             vm.recordLogs();
             _handle(_signed(_op(w, calls[i]), _pks(ALICE_PK)));
@@ -555,7 +556,7 @@ contract WalletSessionsTest is WalletSuite {
         assertFalse(_isValid1271(w, h, BOB_PK, _wrapped(w, h)), "ERC-1271 accepts an unlinked identity");
         assertTrue(_isValid1271(w, h, ALICE_PK, _wrapped(w, h)), "the other identity stopped");
         bytes memory payload = _loginPayload(w, address(this), GITHUB, BOB, _key(MALLORY_PK), _admin());
-        vm.expectRevert(abi.encodeWithSelector(IWebWallet.NotLinked.selector, _bob()));
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.IdentityElsewhere.selector, address(0)));
         IWebWallet(w).addSessionByLogin(GITHUB, V1, payload, _admin());
     }
 

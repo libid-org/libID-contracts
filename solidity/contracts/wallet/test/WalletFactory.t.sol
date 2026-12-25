@@ -10,7 +10,8 @@ import {IPlatformVerifier} from "../../ceremony/IPlatformVerifier.sol";
 import {StubPlatformVerifier} from "../../identity/test/StubPlatformVerifier.sol";
 import {IWalletFactory} from "../IWalletFactory.sol";
 import {IWalletForwarder} from "../IWalletForwarder.sol";
-import {AUTHORIZED_MODE, IWebWallet} from "../IWebWallet.sol";
+import {IWalletRegistry} from "../IWalletRegistry.sol";
+import {AUTHORIZED_MODE, IIdentityAdmin, IWebWallet} from "../IWebWallet.sol";
 import {WalletBase} from "./WalletBase.sol";
 
 /// @notice Wallet addresses fixed by `(platformId, idNode, salt)`, the factory's upgrades and ownership, and the
@@ -84,8 +85,9 @@ contract WalletFactoryTest is WalletBase {
         assertEq(target.last(), w, "the operation did not run");
     }
 
-    /// One genesis, two wallets: each its own salt and sessions.
-    function test_twoWalletsForOneGenesis() public {
+    /// One genesis, two wallets, each its own salt and sessions: the identity's is the one that took its last login,
+    /// and the other takes no login that names no wallet.
+    function test_theSecondWalletOfOneGenesisTakesTheIdentity() public {
         address w0 = _claim();
         address w1 = _claimAs(X, ALICE, 1, ALICE2_PK);
         assertNotEq(w0, w1, "one wallet");
@@ -97,6 +99,17 @@ contract WalletFactoryTest is WalletBase {
         vm.warp(_now() + 1);
         bytes memory data = _signed(w0, _pks(ALICE2_PK), _one(_hitX()));
         vm.expectRevert(IWebWallet.ExecutionNotSigned.selector);
+        IWebWallet(w0).execute(AUTHORIZED_MODE, data);
+
+        assertEq(registry.walletFor(X, ALICE), w1, "the identity's wallet");
+        bytes memory txData = abi.encode(vm.getChainId(), 0, 0, _key(BOB_PK), _ph(_admin()));
+        bytes memory login = _payload(X, ALICE, ADD, txData);
+        data = _signed(
+            w0,
+            _pks(BOB_PK),
+            _one(_x(w0, 0, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V1, login, _admin()))))
+        );
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.WrongWallet.selector, w0, w1));
         IWebWallet(w0).execute(AUTHORIZED_MODE, data);
     }
 
@@ -113,7 +126,7 @@ contract WalletFactoryTest is WalletBase {
         vm.expectRevert(IWebWallet.FirstSessionRefused.selector);
         IWebWallet(w).addSessionByLogin(X, V1, login, _admin());
 
-        bytes memory data = _signed(w, _pks(ALICE_PK), _one(_linkX(w, X, ALICE, _key(ALICE_PK), _admin())));
+        bytes memory data = _signed(w, _pks(ALICE_PK), _one(_loginX(w, X, ALICE, ALICE_PK, _admin())));
         vm.prank(relayer);
         assertEq(factory.createAndExecute(X, ALICE, 2, AUTHORIZED_MODE, data), w, "Alice's wallet moved");
         assertEq(IWebWallet(w).sessionOf(_key(ALICE_PK)).identity, _identity(X, ALICE), "Alice did not onboard");

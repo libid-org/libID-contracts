@@ -129,6 +129,9 @@ abstract contract WalletBase is Test {
             names.deploy("WalletFactory", _proxyCode(factoryImpl, abi.encodeCall(IWalletFactory.initialize, (owner))))
         );
 
+        vm.prank(owner);
+        registry.setFactory(factory);
+
         identityAdmin = deployCode("IdentityAdmin.sol:IdentityAdmin");
         sessionRules = deployCode("SessionRules.sol:SessionRules");
         impl1 = _publish(1);
@@ -202,17 +205,20 @@ abstract contract WalletBase is Test {
         return abi.encode(vm.getChainId(), w, by, key, policyHash);
     }
 
-    /// A stub payload proving `idNode` on `platformId` for `domain` and `data`. Writes the stub.
+    /// A stub payload proving `idNode` on `platformId` for `domain` and `data`. Writes the stub, observing each new
+    /// payload later than the one before.
     function _payload(bytes32 platformId, bytes32 idNode, bytes32 domain, bytes memory data)
         internal
         returns (bytes memory)
     {
-        _stub(platformId).setNodes(idNode, keccak256("some handle node"));
+        StubPlatformVerifier stub = _stub(platformId);
+        stub.setNodes(idNode, keccak256("some handle node"));
+        stub.setObservedAt(uint64(1_770_000_000 + ++proofNonce));
         return abi.encode(
             StubPlatformVerifier.StubPayload({
                 ceremonyVersion: 1,
                 operationDomain: domain,
-                authorizationNonce: bytes32(++proofNonce),
+                authorizationNonce: bytes32(proofNonce),
                 transactionData: data
             })
         );
@@ -266,6 +272,15 @@ abstract contract WalletBase is Test {
         IIdentityAdmin.Policy memory p
     ) internal returns (bytes memory) {
         return _payload(platformId, idNode, ADD, _txData(w, by, key, _ph(p)));
+    }
+
+    /// `w`'s own login of `(platformId, idNode)` adding `pk` under `p`, as a call of its batch.
+    function _loginX(address w, bytes32 platformId, bytes32 idNode, uint256 pk, IIdentityAdmin.Policy memory p)
+        internal
+        returns (Execution memory)
+    {
+        bytes memory payload = _loginPayload(w, w, platformId, idNode, _key(pk), p);
+        return _x(w, 0, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (platformId, V1, payload, p)));
     }
 
     // ─── Batches ────────────────────────────────────────────────────
@@ -429,7 +444,7 @@ abstract contract WalletBase is Test {
         IWebWallet(w).execute(AUTHORIZED_MODE, data);
     }
 
-    /// Alice's wallet at salt 0: its genesis bootstrap links her identity with her admin session.
+    /// Alice's wallet at salt 0: her login adds its first session.
     function _claim() internal returns (address w) {
         w = _claimAs(X, ALICE, 0, ALICE_PK);
     }
@@ -438,15 +453,14 @@ abstract contract WalletBase is Test {
         return _claimAs(platformId, idNode, salt, pk, _admin());
     }
 
-    /// The bootstrap adds `pk`'s session under `p`.
+    /// The wallet, whose first session is `pk`'s under `p`.
     function _claimAs(bytes32 platformId, bytes32 idNode, uint256 salt, uint256 pk, IIdentityAdmin.Policy memory p)
         internal
         returns (address w)
     {
         vm.prank(relayer);
         w = factory.createWallet(platformId, idNode, salt);
-        bytes memory calls = _one(_linkX(w, platformId, idNode, _key(pk), p));
-        bytes memory data = _signed(w, _pks(pk), calls);
+        bytes memory data = _signed(w, _pks(pk), _one(_loginX(w, platformId, idNode, pk, p)));
         vm.prank(relayer);
         IWebWallet(w).execute(AUTHORIZED_MODE, data);
         vm.deal(w, 1 ether);

@@ -286,6 +286,10 @@ pub async fn deploy_wallet_stack<P: Provider>(
         wallet_factory.publish(implementation),
         "WalletFactory.publish"
     );
+    confirm!(
+        WalletRegistry::new(wallet_registry, provider).setFactory(factory),
+        "WalletRegistry.setFactory"
+    );
     let forwarder = deploy("WalletForwarder", factory.abi_encode()).await?;
     let latest = wallet_factory
         .latest()

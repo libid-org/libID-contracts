@@ -287,7 +287,9 @@ pub const REMOVE_SESSIONS_DOMAIN: B256 =
 /// `abi.encode(chainId, wallet, submitter, key, policyHash)`, where an empty
 /// `key` (a link only, or a removal) commits policy hash 0. `submitter` is
 /// the address that calls the wallet with the proof: the wallet itself for a
-/// link or for a login in its own batch.
+/// link or for a login in its own batch. Under [`ADD_SESSION_DOMAIN`] a key
+/// with both addresses zero names the wallet that `WalletRegistry.walletFor`
+/// gives, which submits the login itself.
 pub fn transaction_data(
     chain_id: u64,
     wallet: Address,

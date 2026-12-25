@@ -234,8 +234,13 @@ interface IWebWallet is IWalletCore, IIdentityAdmin {
     error NotDelegated();
     /// Only the wallet's own call.
     error OnlySelf();
+    /// The first session comes from a login of a factory wallet's genesis identity, with an admin policy, at the head
+    /// of the wallet's own batch; an EIP-7702 account's from its key.
     error FirstSessionRefused();
+    /// A link carries no key.
     error LinkSessionRefused();
+    /// A call of a batch, or a single call, targets the WalletRegistry.
+    error RegistryCallRefused();
     error NotLinked(bytes32 identity);
     /// `app` is `keccak256(clientIdentifier)`.
     error AppNotListed(bytes32 app);
