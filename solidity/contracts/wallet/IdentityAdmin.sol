@@ -103,7 +103,7 @@ contract IdentityAdmin is IIdentityAdmin {
         emit IWebWallet.AppListSet(identity, apps);
     }
 
-    /// A live session, else zero.
+    /// A live session, an expired one included, else zero.
     function sessionOf(bytes calldata key) external view delegated returns (IIdentityAdmin.Session memory r) {
         WalletStorage.SessionRecord storage s = WalletStorage.session(keccak256(key));
         if (!WalletStorage.live(s)) return r;
@@ -111,6 +111,8 @@ contract IdentityAdmin is IIdentityAdmin {
             identity: s.identity,
             policyHash: policyHashFrom(s.validAfter, s.validUntil, s.admin, s.signers, s.rulesHash),
             activeAt: s.activeAt,
+            validAfter: s.validAfter,
+            validUntil: s.validUntil,
             admin: s.admin,
             byProof: s.byProof,
             signers: s.signers

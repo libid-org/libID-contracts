@@ -782,6 +782,11 @@ contract WalletSessionsTest is WalletSuite {
         p.rules.domainsRoot = _domainLeaf(app);
         _addSession(w, _alice(), _key(BOB_PK), p);
         _addSession(w, _alice(), _key(CAROL_PK), IIdentityAdmin.Policy(t + 10, 0, true, 0, _noRules()));
+        IIdentityAdmin.Session memory expiring = IWebWallet(w).sessionOf(_key(BOB_PK));
+        assertEq(abi.encode(expiring.validAfter, expiring.validUntil), abi.encode(0, t + 20), "the expiring session");
+        IIdentityAdmin.Session memory later = IWebWallet(w).sessionOf(_key(CAROL_PK));
+        assertEq(abi.encode(later.validAfter, later.validUntil), abi.encode(t + 10, 0), "the later session");
+        assertEq(later.activeAt, t, "activeAt covers validAfter");
         bytes32 m = keccak256("a message");
         vm.warp(t + 10);
         _refused(_signed(_op(w, _hitCall()), _pks(CAROL_PK)), "at validAfter");

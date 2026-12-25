@@ -388,7 +388,9 @@ struct Policy {
 - Policy bounds at bit 47 or above revert `PolicyOutOfRange`: EntryPoint v0.9
   reads that bit as a block-number flag.
 - `sessionOf(key)` returns a live session, else zeros. A session dies when
-  its identity is unlinked or its sessions are removed by login.
+  its identity is unlinked or its sessions are removed by login. An expired
+  one is still returned: compare `validUntil`, 0 for none, with the time. It
+  signs after both `activeAt` and `validAfter`.
 - `policyHashOf(policy)` (in `WalletStorage.sol`) is what a proof commits.
 
 ### Quorum

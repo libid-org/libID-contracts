@@ -110,10 +110,13 @@ interface IIdentityAdmin {
         Rules rules;
     }
 
+    /// A session signs after both `activeAt` and `validAfter`, up to `validUntil`; 0 never expires.
     struct Session {
         bytes32 identity;
         bytes32 policyHash;
         uint48 activeAt;
+        uint48 validAfter;
+        uint48 validUntil;
         bool admin;
         bool byProof;
         uint8 signers;
