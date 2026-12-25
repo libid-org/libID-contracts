@@ -108,7 +108,7 @@ contract IdentityWalletBindTest is WalletBase {
     function test_theHandleGoesToTheIdentitysWallet() public {
         _configure(address(registry));
         address w = _claim();
-        _run(w, _one(_linkX(w, GITHUB, BOB, "", _admin())));
+        _run(w, _one(_linkX(w, GITHUB, BOB, "")));
         bytes memory payload = _bindPayload(GITHUB, BOB, address(registry));
         address bobs = factory.walletAddress(GITHUB, BOB, 0);
         _refused(bobs, GITHUB, payload, abi.encodeWithSelector(IdentityRegistry.NotProofTarget.selector, w, bobs));

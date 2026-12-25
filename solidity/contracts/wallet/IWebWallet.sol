@@ -138,9 +138,7 @@ interface IIdentityAdmin {
     // ─── Identities and sessions ────────────────────────────────────
 
     function genesisIdentity() external view returns (bytes32 platformId, bytes32 idNode, uint256 salt);
-    function linkIdentity(bytes32 platformId, uint16 verifierVersion, bytes calldata payload, Policy calldata policy)
-        external
-        payable;
+    function linkIdentity(bytes32 platformId, uint16 verifierVersion, bytes calldata payload) external payable;
     function addSessionByLogin(
         bytes32 platformId,
         uint16 verifierVersion,

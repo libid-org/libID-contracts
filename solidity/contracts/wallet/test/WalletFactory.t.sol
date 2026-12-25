@@ -117,10 +117,10 @@ contract WalletFactoryTest is WalletBase {
     function test_squattingAFutureSaltGainsNothing() public {
         vm.prank(mallory);
         address w = factory.createWallet(X, ALICE, 2);
-        bytes memory own = _linkPayload(w, X, MALLORY, _key(MALLORY_PK), _admin());
+        bytes memory own = _linkPayload(w, X, MALLORY, _key(MALLORY_PK));
         vm.prank(mallory);
         vm.expectRevert(IWebWallet.OnlySelf.selector);
-        IWebWallet(w).linkIdentity(X, V1, own, _admin());
+        IWebWallet(w).linkIdentity(X, V1, own);
         bytes memory login = _loginPayload(w, mallory, X, ALICE, _key(MALLORY_PK), _admin());
         vm.prank(mallory);
         vm.expectRevert(IWebWallet.FirstSessionRefused.selector);

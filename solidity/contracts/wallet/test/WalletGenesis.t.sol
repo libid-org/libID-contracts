@@ -46,9 +46,9 @@ contract WalletGenesisTest is WalletBase {
         IIdentityAdmin.Policy memory p = _admin();
         for (uint256 i; i < 2; ++i) {
             (bytes32 platformId, bytes32 idNode) = i == 0 ? (X, ALICE) : (GITHUB, BOB);
-            bytes memory link = _linkPayload(w, platformId, idNode, "", p);
+            bytes memory link = _linkPayload(w, platformId, idNode, "");
             vm.prank(w);
-            IWebWallet(w).linkIdentity(platformId, V1, link, p);
+            IWebWallet(w).linkIdentity(platformId, V1, link);
         }
         _refused(w, BOB_PK, _one(_loginX(w, GITHUB, BOB, BOB_PK, p)), first);
         login = _payload(X, ALICE, REMOVE, _txData(w, _key(ALICE_PK), _ph(p)));
@@ -78,9 +78,9 @@ contract WalletGenesisTest is WalletBase {
         vm.prank(relayer);
         address w = factory.createWallet(X, ALICE, 0);
         bytes memory refused = abi.encodeWithSelector(IWebWallet.LinkSessionRefused.selector);
-        _refused(w, ALICE_PK, _one(_linkX(w, X, ALICE, _key(ALICE_PK), _admin())), refused);
+        _refused(w, ALICE_PK, _one(_linkX(w, X, ALICE, _key(ALICE_PK))), refused);
         w = _claimAs(GITHUB, BOB, 0, BOB_PK);
-        _refused(w, BOB_PK, _one(_linkX(w, X, MALLORY, _key(ALICE_PK), _admin())), refused);
+        _refused(w, BOB_PK, _one(_linkX(w, X, MALLORY, _key(ALICE_PK))), refused);
     }
 
     /// Acceptance 8: `initialize` refused after construction, at the implementation, on an EOA, and in a

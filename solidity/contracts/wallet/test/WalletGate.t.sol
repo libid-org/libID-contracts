@@ -40,7 +40,7 @@ contract WalletGateTest is WalletBase {
         _publish(2);
         Execution[] memory x = new Execution[](3);
         x[0] = _x(w, 0, abi.encodeCall(IIdentityAdmin.addSession, (_identity(X, ALICE), _key(ALICE2_PK), _admin())));
-        x[1] = _linkX(w, GITHUB, BOB, "", _admin());
+        x[1] = _linkX(w, GITHUB, BOB, "");
         x[2] = _x(w, 0, abi.encodeCall(IIdentityAdmin.addSession, (_identity(X, ALICE), _key(BOT_PK), _hitOnly())));
         _run(w, abi.encode(x));
         vm.warp(_now() + 1);
@@ -54,7 +54,7 @@ contract WalletGateTest is WalletBase {
         bytes memory hit = _one(_hitX());
         PackedUserOperation memory op = _signOp(_op(w, _hitCall()), 1, _pks(MALLORY_PK));
         bytes memory login = _payload(X, MALLORY, ADD, _txData(w, _key(MALLORY_PK), _ph(_admin())));
-        bytes memory link = _payload(X, MALLORY, LINK, _txData(w, _key(MALLORY_PK), _ph(_admin())));
+        bytes memory link = _linkPayload(w, X, MALLORY, "");
         bytes memory remove = _payload(X, MALLORY, REMOVE, _txData(w, "", 0));
         bytes32[] memory apps = new bytes32[](1);
         apps[0] = keccak256("client");
@@ -88,7 +88,7 @@ contract WalletGateTest is WalletBase {
         r[i++] = Row(abi.encodeCall(IWalletCore.epoch, ()), Gate.View);
         r[i++] = Row(abi.encodeCall(IIdentityAdmin.genesisIdentity, ()), Gate.View);
         r[i++] = Row(abi.encodeCall(IWalletCore.runDataSteps, (1)), Gate.Special);
-        r[i++] = Row(abi.encodeCall(IIdentityAdmin.linkIdentity, (X, V1, link, _admin())), Gate.Self);
+        r[i++] = Row(abi.encodeCall(IIdentityAdmin.linkIdentity, (X, V1, link)), Gate.Self);
         r[i++] = Row(abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V1, login, _admin())), Gate.Public);
         r[i++] = Row(abi.encodeCall(IIdentityAdmin.removeSessionsByLogin, (X, V1, remove, _admin())), Gate.Public);
         r[i++] = Row(
@@ -185,7 +185,7 @@ contract WalletGateTest is WalletBase {
         address a = vm.addr(keyPk);
         address fwd = deployCode("WalletForwarder.sol:WalletForwarder", abi.encode(address(factory)));
         bytes memory add = abi.encodeCall(IIdentityAdmin.addSession, (_identity(X, DAVE), _key(ALICE_PK), _admin()));
-        bytes memory onboarding = _two(_linkX(a, X, DAVE, "", _admin()), _x(a, 0, add));
+        bytes memory onboarding = _two(_linkX(a, X, DAVE, ""), _x(a, 0, add));
         vm.signAndAttachDelegation(fwd, keyPk);
         vm.prank(a, a);
         IWebWallet(a).reset(onboarding);

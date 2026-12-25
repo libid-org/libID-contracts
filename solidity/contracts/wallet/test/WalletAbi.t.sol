@@ -6,6 +6,7 @@ import {
     ADD_SESSION_DOMAIN,
     IWalletRegistry,
     LINK_IDENTITY_DOMAIN,
+    RELEASE_IDENTITY_DOMAIN,
     REMOVE_SESSIONS_DOMAIN
 } from "../IWalletRegistry.sol";
 import {AUTHORIZED_MODE, IIdentityAdmin, IWalletCore, IWebWallet} from "../IWebWallet.sol";
@@ -210,6 +211,7 @@ contract WalletAbiTest is WalletBase {
         assertEq(LINK_IDENTITY_DOMAIN, keccak256("libid.webwallet.link-identity"), "link domain");
         assertEq(ADD_SESSION_DOMAIN, keccak256("libid.webwallet.add-session"), "add domain");
         assertEq(REMOVE_SESSIONS_DOMAIN, keccak256("libid.webwallet.remove-sessions"), "remove domain");
+        assertEq(RELEASE_IDENTITY_DOMAIN, keccak256("libid.webwallet.release-identity"), "release domain");
 
         // `{uint64 latest; mapping(uint64 => address) releases}`; `latest()` answers two words.
         bytes32 f = _erc7201("libid.storage.WalletFactory");
@@ -220,10 +222,10 @@ contract WalletAbiTest is WalletBase {
         assertEq(latest, abi.encode(impl1, uint256(1)), "latest() layout");
 
         // `check` answers `Checked` as one tuple; the digest is spent at `spentDigests[digest]`.
-        bytes memory payload = _linkPayload(mallory, X, MALLORY, _key(MALLORY_PK), _admin());
+        bytes memory payload = _linkPayload(mallory, X, MALLORY, _key(MALLORY_PK));
         vm.prank(mallory);
-        (bool ok, bytes memory checked) = address(registry)
-            .call(abi.encodeCall(IWalletRegistry.check, (LINK, X, V1, payload, mallory, _ph(_admin()))));
+        (bool ok, bytes memory checked) =
+            address(registry).call(abi.encodeCall(IWalletRegistry.check, (LINK, X, V1, payload, mallory, 0)));
         assertTrue(ok, "check");
         bytes memory expected = abi.encodePacked(
             uint256(0x20), _identity(X, MALLORY), uint256(0x60), uint256(0xa0), uint256(20), bytes32(_key(MALLORY_PK))
@@ -307,6 +309,7 @@ contract WalletAbiTest is WalletBase {
         assertEq(LINK_IDENTITY_DOMAIN, vm.parseJsonBytes32(j, ".linkIdentityDomain"), "link domain");
         assertEq(ADD_SESSION_DOMAIN, vm.parseJsonBytes32(j, ".addSessionDomain"), "add domain");
         assertEq(REMOVE_SESSIONS_DOMAIN, vm.parseJsonBytes32(j, ".removeSessionsDomain"), "remove domain");
+        assertEq(RELEASE_IDENTITY_DOMAIN, vm.parseJsonBytes32(j, ".releaseIdentityDomain"), "release domain");
         vm.chainId(vm.parseJsonUint(j, ".chainId"));
         address w = vm.parseJsonAddress(j, ".wallet");
         address submitter = vm.parseJsonAddress(j, ".submitter");

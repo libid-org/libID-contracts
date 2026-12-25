@@ -75,6 +75,7 @@ cat <<JSON
   "linkIdentityDomain": "$(cast keccak libid.webwallet.link-identity)",
   "addSessionDomain": "$(cast keccak libid.webwallet.add-session)",
   "removeSessionsDomain": "$(cast keccak libid.webwallet.remove-sessions)",
+  "releaseIdentityDomain": "$(cast keccak libid.webwallet.release-identity)",
   "submitter": "$SUBMITTER",
   "policy": {
     "validAfter": $VALID_AFTER,

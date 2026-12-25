@@ -51,7 +51,7 @@ contract WalletExecuteGasTest is WalletSuite {
     function test_aLink() public {
         address w = _claim();
         vm.warp(_now() + 1);
-        bytes memory data = _signed(w, _pks(ALICE_PK), _one(_linkX(w, GITHUB, BOB, "", _admin())));
+        bytes memory data = _signed(w, _pks(ALICE_PK), _one(_linkX(w, GITHUB, BOB, "")));
         vm.prank(relayer, relayer);
         IWebWallet(w).execute(AUTHORIZED_MODE, data);
         _snapshot("AUTHORIZED batch linkIdentity(stub proof)");

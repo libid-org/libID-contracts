@@ -266,11 +266,6 @@ abstract contract WalletSuite is WalletBase {
         }
     }
 
-    /// The window of Alice's first session, which validation answers at quorum.
-    function _firstWindow(address w) internal view returns (uint256) {
-        return _window(IWebWallet(w).sessionOf(_key(ALICE_PK)).activeAt, 0);
-    }
-
     /// The wallet's answer for `op`, asked by the EntryPoint.
     function _answer(PackedUserOperation memory op) internal returns (uint256) {
         bytes32 h = IUserOpHash(EP).getUserOpHash(op);
@@ -296,10 +291,6 @@ abstract contract WalletSuite is WalletBase {
         op.signature = _sigs(pks, _signable(w, h));
         vm.prank(EP);
         return IWebWallet(w).validateUserOp(op, h, 0);
-    }
-
-    function _window(uint48 validAfter, uint48 validUntil) internal pure returns (uint256) {
-        return (uint256(validAfter) << 208) | (uint256(validUntil) << 160);
     }
 
     // ─── ERC-1271 ───────────────────────────────────────────────────
@@ -499,10 +490,9 @@ abstract contract WalletSuite is WalletBase {
     function _link(address w, bytes32 platformId, bytes32 idNode, bytes memory key, IIdentityAdmin.Policy memory p)
         internal
     {
-        IIdentityAdmin.Policy memory none;
-        bytes memory payload = _linkPayload(w, platformId, idNode, "", none);
+        bytes memory payload = _linkPayload(w, platformId, idNode, "");
         vm.prank(w);
-        IWebWallet(w).linkIdentity(platformId, V1, payload, none);
+        IWebWallet(w).linkIdentity(platformId, V1, payload);
         if (key.length == 0) return;
         vm.prank(w);
         IWebWallet(w).addSession(_identity(platformId, idNode), key, p);

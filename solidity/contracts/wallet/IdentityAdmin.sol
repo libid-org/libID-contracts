@@ -43,15 +43,12 @@ contract IdentityAdmin is IIdentityAdmin {
     // ─── Identities and sessions ────────────────────────────────────
 
     /// Links the proven identity, with no key.
-    function linkIdentity(
-        bytes32 platformId,
-        uint16 verifierVersion,
-        bytes calldata payload,
-        IIdentityAdmin.Policy calldata policy
-    ) external payable onlySelf {
-        (, bytes32 policyHash) = _hashes(policy);
-        IWalletRegistry.Checked memory c =
-            _check(LINK_IDENTITY_DOMAIN, platformId, verifierVersion, payload, policyHash);
+    function linkIdentity(bytes32 platformId, uint16 verifierVersion, bytes calldata payload)
+        external
+        payable
+        onlySelf
+    {
+        IWalletRegistry.Checked memory c = _check(LINK_IDENTITY_DOMAIN, platformId, verifierVersion, payload, 0);
         if (c.key.length != 0) revert IWebWallet.LinkSessionRefused();
         WalletStorage.link(platformId, c.identity);
     }

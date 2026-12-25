@@ -92,7 +92,7 @@ contract WalletRegistryCheckTest is WalletBase {
         }
         // A login proof used as a link, in Alice's own batch.
         bytes memory login = _loginPayload(w, w, X, ALICE, k, _admin());
-        bytes memory data = _signed(w, _pks(ALICE_PK), _one(_linkWith(w, X, login, _admin())));
+        bytes memory data = _signed(w, _pks(ALICE_PK), _one(_linkWith(w, X, login)));
         vm.expectPartialRevert(IOperationLists.ForeignOperationDomain.selector);
         IWebWallet(w).execute(AUTHORIZED_MODE, data);
         assertFalse(registry.spentDigests(_digestOf(login)), "a refused link spent the digest");
@@ -192,9 +192,9 @@ contract WalletRegistryCheckTest is WalletBase {
         registry.check(ADD, X, V1, forW, mallory, _ph(_admin()));
         assertFalse(registry.spentDigests(_digestOf(forW)), "a stranger burned the wallet's proof");
 
-        bytes memory own = _linkPayload(mallory, X, MALLORY, _key(MALLORY_PK), _admin());
+        bytes memory own = _linkPayload(mallory, X, MALLORY, _key(MALLORY_PK));
         vm.prank(mallory);
-        IWalletRegistry.Checked memory c = registry.check(LINK, X, V1, own, mallory, _ph(_admin()));
+        IWalletRegistry.Checked memory c = registry.check(LINK, X, V1, own, mallory, 0);
         assertEq(
             abi.encode(c.identity, c.key, c.app),
             abi.encode(_identity(X, MALLORY), _key(MALLORY_PK), bytes("client")),
@@ -215,20 +215,29 @@ contract WalletRegistryCheckTest is WalletBase {
         vm.prank(mallory);
         vm.expectPartialRevert(bytes4(keccak256("OwnableUnauthorizedAccount(address)")));
         UUPSUpgradeable(address(registry)).upgradeToAndCall(next, "");
+
+        // An upgrade keeps the entries, each with its time.
+        uint64 entered = xStub.observedAt();
+        vm.prank(owner);
+        UUPSUpgradeable(address(registry)).upgradeToAndCall(next, "");
+        assertEq(registry.walletFor(X, ALICE), w, "the entry");
+        address salt1 = factory.createWallet(X, ALICE, 1);
+        bytes memory login = _loginPayload(salt1, salt1, X, ALICE, _key(ALICE2_PK), _admin());
+        xStub.setObservedAt(entered);
+        vm.prank(salt1);
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, entered, entered));
+        registry.check(ADD, X, V1, login, salt1, _ph(_admin()));
     }
 
-    /// The owner points the registry at the factory of its wallets, never at none; nobody else can. Until then an
-    /// identity's own wallet takes no login, named or not.
+    /// The owner points the registry at the factory of its wallets, once, and at no other; nobody else can. Until then
+    /// an identity's own wallet takes no login, named or not.
     function test_theOwnerSetsTheFactory() public {
         assertEq(address(registry.factory()), address(factory), "the factory");
         vm.prank(mallory);
         vm.expectPartialRevert(bytes4(keccak256("OwnableUnauthorizedAccount(address)")));
         registry.setFactory(factory);
         vm.startPrank(owner);
-        vm.expectRevert(IWalletRegistry.ZeroAddress.selector);
-        registry.setFactory(IWalletFactory(address(0)));
-        vm.expectEmit(address(registry));
-        emit IWalletRegistry.FactoryConfigured(address(factory));
+        vm.expectRevert(IWalletRegistry.FactoryAlreadySet.selector);
         registry.setFactory(factory);
         bytes memory init = abi.encodeCall(IWalletRegistry.initialize, (owner, proofVerifier));
         IWalletRegistry bare =
@@ -243,6 +252,17 @@ contract WalletRegistryCheckTest is WalletBase {
         vm.prank(own);
         vm.expectRevert(bytes(""));
         bare.check(ADD, GITHUB, V1, login, own, _ph(_admin()));
+
+        IWalletFactory its = IWalletFactory(deployCode("WalletFactory.sol:WalletFactory", abi.encode(bare)));
+        vm.startPrank(owner);
+        vm.expectRevert(IWalletRegistry.ZeroAddress.selector);
+        bare.setFactory(IWalletFactory(address(0)));
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.WrongFactory.selector, address(registry)));
+        bare.setFactory(factory);
+        vm.expectEmit(address(bare));
+        emit IWalletRegistry.FactoryConfigured(address(its));
+        bare.setFactory(its);
+        assertEq(address(bare.factory()), address(its), "its own factory");
     }
 
     /// The owner points the registry at another Proof Verifier, never at none; nobody else can.

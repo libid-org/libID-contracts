@@ -70,6 +70,13 @@ Code that outlives a release calls these, so every release keeps them:
 `WalletAbi.t.sol` pins the slots, the frozen selectors and the
 `latest()` and `Checked` layouts.
 
+The registry takes a wallet's word for what it links. So every release also:
+
+- calls `forget` whenever it unlinks an identity;
+- lets no batch call the registry;
+- never changes a factory wallet's genesis or its epoch, data steps
+  included.
+
 ## Deployment
 
 Each constructor takes the address of what it calls, so the order is:
@@ -83,13 +90,16 @@ Each constructor takes the address of what it calls, so the order is:
 4. `WebWallet(factoryProxy, registryProxy, 1, identityAdmin, sessionRules)`.
 5. `factory.publish(webWallet)`, by the owner.
 6. `WalletForwarder(factoryProxy)`.
-7. `registry.setFactory(factoryProxy)`, by the owner.
+7. `registry.setFactory(factoryProxy)`, by the owner, once.
 8. `identities.setWalletRegistry(registryProxy)`, by the owner of
    `IdentityRegistry`, whose implementation must have it.
 
 The registry comes before the factory implementation: the factory keeps the
 registry as the immutable `REGISTRY`. The registry learns the factory last
 (`FactoryConfigured`). Until then no factory wallet gets its first session.
+It takes only a factory whose `REGISTRY()` is the registry itself
+(`WrongFactory`), and keeps it (`FactoryAlreadySet`): the entries and the
+wallets' addresses depend on it.
 Step 8 turns on the `bind-wallet` entry (`WalletRegistryConfigured`). Without
 it that entry is refused and everything else works.
 
@@ -205,7 +215,7 @@ Execution[] memory calls = new Execution[](2);
 // Link only: the transaction data carries an empty key and policy hash 0.
 uint256 linkFee = registry.quoteFor(platformId, verifierVersion, payload);
 calls[0] = Execution(account, linkFee,
-    abi.encodeCall(IIdentityAdmin.linkIdentity, (platformId, verifierVersion, payload, policy)));
+    abi.encodeCall(IIdentityAdmin.linkIdentity, (platformId, verifierVersion, payload)));
 // The first session, signing from the next second.
 calls[1] = Execution(account, 0,
     abi.encodeCall(IIdentityAdmin.addSession, (identityOf(platformId, idNode), sessionKey, adminPolicy)));
@@ -487,9 +497,10 @@ key and the app. The wallet applies the result.
   the threshold to the platforms still linked. It never refuses for the last
   admin. With a key it keeps the link and adds the key as
   `addSessionByLogin` does, app list included, signing from the next second.
-- `linkIdentity(...)` (`libid.webwallet.link-identity`) is the wallet's
-  own call, so it names the wallet as its submitter. It carries no key
-  (`LinkSessionRefused`).
+- `linkIdentity(platformId, verifierVersion, payload)`
+  (`libid.webwallet.link-identity`) is the wallet's own call, so it names
+  the wallet as its submitter. It carries no key (`LinkSessionRefused`) and
+  policy hash 0 (`WrongPolicy`).
 
 A proof's transaction data is
 
@@ -533,7 +544,16 @@ the account before it is gone.
 A wallet can link many identities. An identity has one wallet on each chain:
 its entry in `WalletRegistry`. `walletFor(platformId, idNode)` reads the
 entry, or gives the identity's own factory wallet at salt 0 when there is
-none. An entry changes in these ways only:
+none.
+
+With one wallet for each identity, a login alone tells an app which wallet to
+open. The wallet asks the registry only when a login, a link or an unlink
+runs, never while a UserOperation is validated, so ERC-7562 bundlers accept
+its operations. A wrong or phished link does not hold an identity: its
+owner's next login takes it out, with `removeSessionsByLogin` at a wallet
+that links it, or with `release` at any other contract.
+
+An entry changes in these ways only:
 
 | Proof or call | No entry | The entry is this wallet | The entry is another wallet |
 |---|---|---|---|
@@ -543,24 +563,42 @@ none. An entry changes in these ways only:
 | `unlink` | | cleared | |
 
 - A refusal is `IdentityElsewhere(entry)`.
-- A login or link changes the entry only when it is newer than the one that
-  last changed it (`StaleProof`). An unlink keeps that time.
+- A login or link that changes the entry, and every removal by login, must be
+  newer than the last one that did (`StaleProof`). So a login made before a
+  removal and not used by then cannot link the identity again. `unlink`
+  carries no login and keeps the time of the last one.
 - To move an identity to another wallet, unlink it, then link it there with a
   fresh login. A genesis identity moves only between its own factory wallets.
 - `WalletEntered(identity, wallet)` reports each change. A wallet emits
   nothing when its genesis identity moves away.
 - No batch may call the registry (`RegistryCallRefused`), the try exec type
-  and a `reset` batch included. So a wallet's links and its entries part only
-  at an EIP-7702 account: by the key's own calls, or by `reset`, which drops
-  the links and keeps the entries.
+  and a `reset` batch included.
+
+`isLinked` alone does not name an identity's wallet. The links and the entry
+part in these cases:
+
+- A factory wallet links its genesis identity from its creation. The entry
+  may name no wallet yet, another salt after a move, or a wallet of someone
+  else the identity was linked at. No login of the identity works at the
+  first wallet then, except one that moves the entry there.
+- An EIP-7702 account's `reset` drops its links and keeps the entries.
+- An EIP-7702 account's key calls the registry itself: `check` with a link
+  proof makes an entry with no link, and `forget` clears an entry and keeps
+  the link.
+- A `release` of an identity that an EIP-7702 account still links.
 
 `release(platformId, verifierVersion, payload)` on the registry clears an
 entry whose wallet cannot do it: an EIP-7702 account after `reset`, or a
-contract that is no WebWallet. It takes a `remove-sessions` login with an
-empty key that names the entry as the wallet and the caller as the
-submitter. The caller is an EOA or a relayer, since no wallet's batch calls
-the registry. A factory wallet's entry is refused (`ReleaseRefused`): use
-`removeSessionsByLogin` there, which also kills the sessions.
+contract that is no WebWallet. It takes a login of its own,
+`libid.webwallet.release-identity`, with an empty key, that names the entry
+as the wallet and the caller as the submitter. The caller is an EOA or a
+relayer, since no wallet's batch calls the registry. A factory wallet's entry
+is refused (`ReleaseRefused`): use `removeSessionsByLogin` there, which also
+kills the sessions.
+
+`check` refuses a release login (`UnknownOperationDomain`), so the contract
+in the entry cannot spend it first. Put the release alone in its proof: the
+contract could spend another entry of the same list, and with it the digest.
 
 ### A login that names no wallet
 
@@ -570,6 +608,13 @@ in its own batch. So an app can ask for the login before it knows who signs
 in: a newcomer's login opens the wallet at salt 0, and a returning user's
 login opens the wallet the identity is linked to. Any other form with a zero
 address is refused.
+
+One such login signs its batch alone only with an admin policy, at a wallet
+whose threshold is 1. At a higher threshold the batch starts with logins on
+as many platforms, and their keys sign it together (`ExecutionNotSigned`
+otherwise). With a limited policy the wallet's other keys sign the batch: a
+limited session may not call the wallet, not even with its own login
+(`ExecutionNotAllowed`).
 
 The proof still names one chain and one key. Read `walletFor` once the
 identity is known, then let the key sign the batch for that address.
@@ -655,7 +700,8 @@ once.
 - Data steps run only inside a bump (`DataStepRefused` otherwise). A
   release's `runDataSteps(from)` runs the steps of every release after
   `from` up to its own, once, even across skipped versions. Release 1 has
-  none. A data step that moves the epoch copies the genesis forward.
+  none. A data step never moves a factory wallet's epoch: the links would go
+  and the registry's entries stay, and no login could free them.
 - After a bump the domain's version changes, so signatures made before it
   are refused. Root operations queued before it are void.
 - The key's direct `bump(v)` takes an explicit `v`; `bump(0)` reverts.
@@ -782,7 +828,7 @@ A wallet trusts the parties below, with no timelock.
   its own `bump`, after its root delay.
 - **The registry's owner** must be the factory's owner, a requirement on
   the deployment (see [Deployment](#deployment)). That owner can upgrade
-  `WalletRegistry`, and set its Proof Verifier and its factory. An upgraded
+  `WalletRegistry`, set its Proof Verifier, and set its factory once. An upgraded
   registry can return any `Checked`, so it can add admin sessions to any
   wallet that has a session, on every linked identity, with no delay, and
   give a factory wallet that never had one its first admin session, with what
@@ -828,6 +874,13 @@ that signs from the next second, or the batch whose head sends the login.
 - **A phished link to a contract.** A link gives an unlinked identity to any
   contract it names. The owner's next login is refused until they `release`
   the identity, or remove it by login at a factory wallet.
+- **Releasing an identity from a live EIP-7702 account.** The registry cannot
+  tell such an account from a contract that is no wallet, and a hostile one
+  would lie if asked. So a person can release their identity from an account
+  that still links it. Its sessions there then work until the account's key
+  unlinks it, and the account refuses its logins, a removal included, until
+  it is linked there again. Use `removeSessionsByLogin` at the account, and
+  offer `release` only where `isLinked` is false or fails.
 - **ERC-1271 below quorum is not charged.** A session's ERC-1271 signature
   for a listed app domain is not charged to its allowances. Do not list
   Permit2 or a token's permit domain for a limited session: the session

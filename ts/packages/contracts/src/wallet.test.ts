@@ -13,6 +13,7 @@ import {
   executeDigest,
   LINK_IDENTITY_DOMAIN,
   policyHashOf,
+  RELEASE_IDENTITY_DOMAIN,
   REMOVE_SESSIONS_DOMAIN,
   rulesHashOf,
   type SessionPolicy,
@@ -54,6 +55,7 @@ interface Vector {
   linkIdentityDomain: Hex
   addSessionDomain: Hex
   removeSessionsDomain: Hex
+  releaseIdentityDomain: Hex
   submitter: Address
   policy: {
     validAfter: number
@@ -142,6 +144,7 @@ describe('the client helpers', () => {
       [LINK_IDENTITY_DOMAIN, 'libid.webwallet.link-identity', v.linkIdentityDomain],
       [ADD_SESSION_DOMAIN, 'libid.webwallet.add-session', v.addSessionDomain],
       [REMOVE_SESSIONS_DOMAIN, 'libid.webwallet.remove-sessions', v.removeSessionsDomain],
+      [RELEASE_IDENTITY_DOMAIN, 'libid.webwallet.release-identity', v.releaseIdentityDomain],
     ] as const) {
       expect(constant).toBe(keccak256(toHex(name)))
       expect(constant).toBe(expected)

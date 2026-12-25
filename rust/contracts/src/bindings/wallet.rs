@@ -282,6 +282,10 @@ pub const ADD_SESSION_DOMAIN: B256 =
 /// `removeSessionsByLogin`'s domain.
 pub const REMOVE_SESSIONS_DOMAIN: B256 =
     b256!("0x7cabdd831000d819c7b2ae4f79b4d6b566aa21992764e735f944b1459cb43c1b");
+/// `keccak256("libid.webwallet.release-identity")`: `WalletRegistry.release`'s
+/// domain, which no wallet takes.
+pub const RELEASE_IDENTITY_DOMAIN: B256 =
+    b256!("0x3d75475ea1de00ebfe0f2cea521a20e22a7c789c468d40ea495d2eef5ad5b161");
 
 /// The transaction data a link or login proof commits:
 /// `abi.encode(chainId, wallet, submitter, key, policyHash)`, where an empty
@@ -579,6 +583,7 @@ mod tests {
         link_identity_domain: B256,
         add_session_domain: B256,
         remove_sessions_domain: B256,
+        release_identity_domain: B256,
         submitter: Address,
         policy: VectorPolicy,
         rules_hash: B256,
@@ -670,6 +675,11 @@ mod tests {
                 REMOVE_SESSIONS_DOMAIN,
                 "libid.webwallet.remove-sessions",
                 v.remove_sessions_domain,
+            ),
+            (
+                RELEASE_IDENTITY_DOMAIN,
+                "libid.webwallet.release-identity",
+                v.release_identity_domain,
             ),
         ] {
             assert_eq!(constant, keccak256(name), "{name}");

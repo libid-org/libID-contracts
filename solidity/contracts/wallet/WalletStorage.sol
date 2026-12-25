@@ -28,7 +28,7 @@ function policyHashFrom(uint48 validAfter, uint48 validUntil, bool admin, uint8 
 
 /// @title WalletStorage - the wallet's state, shared by WebWallet and the targets it delegates to.
 /// @dev Namespace `erc7201:libid.webwallet.state`: the epoch, then each epoch's state. Moving the epoch drops
-///      everything; only a data step that moves it copies the genesis forward.
+///      everything, links and genesis included, so a data step never moves a factory wallet's.
 library WalletStorage {
     uint32 internal constant MAX_ROOT_DELAY = 365 days;
 

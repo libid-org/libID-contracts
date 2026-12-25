@@ -131,10 +131,9 @@ contract WalletExecuteTest is WalletSuite {
     function test_anIdentityLinkedInTheBatchCannotSignIt() public {
         address w = _twoOfTwo();
         bytes32 carol = _identity(GOOGLE, CAROL);
-        IIdentityAdmin.Policy memory none;
-        bytes memory payload = _linkPayload(w, GOOGLE, CAROL, "", none);
+        bytes memory payload = _linkPayload(w, GOOGLE, CAROL, "");
         Execution[] memory x = new Execution[](3);
-        x[0] = _x(w, 0, abi.encodeCall(IIdentityAdmin.linkIdentity, (GOOGLE, V1, payload, none)));
+        x[0] = _x(w, 0, abi.encodeCall(IIdentityAdmin.linkIdentity, (GOOGLE, V1, payload)));
         x[1] = _x(w, 0, abi.encodeCall(IIdentityAdmin.addSession, (carol, _key(CAROL_PK), _admin())));
         x[2] = _hitX();
         _refusesBy(w, abi.encode(x), _pks(ALICE_PK, CAROL_PK), NOT_SIGNED);

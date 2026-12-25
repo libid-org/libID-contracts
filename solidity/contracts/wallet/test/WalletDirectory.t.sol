@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {PackedUserOperation} from "@openzeppelin/contracts/interfaces/IERC4337.sol";
 import {Execution} from "@openzeppelin/contracts/interfaces/draft-IERC7579.sol";
 
+import {IOperationLists} from "../../ceremony/IOperationLists.sol";
 import {IWalletRegistry} from "../IWalletRegistry.sol";
 import {AUTHORIZED_MODE, IIdentityAdmin, IWebWallet} from "../IWebWallet.sol";
 import {WalletSuite} from "./WalletSuite.sol";
@@ -25,9 +26,11 @@ contract Stranger {
         (ANSWER, lie) = (answer, lie_);
     }
 
-    /// Spends `payload`, which names this contract, at the registry.
-    function enter(IWalletRegistry registry, bytes32 domain, bytes32 platformId, bytes calldata payload) external {
-        registry.check(domain, platformId, 1, payload, address(this), 0);
+    /// Spends `payload`, which names this contract and `by`, at the registry.
+    function spend(IWalletRegistry registry, bytes32 domain, bytes32 platformId, bytes calldata payload, address by)
+        external
+    {
+        registry.check(domain, platformId, 1, payload, by, 0);
     }
 
     fallback() external {
@@ -82,10 +85,10 @@ contract WalletDirectoryTest is WalletSuite {
     }
 
     function _linkRefused(address w, bytes32 platformId, bytes32 idNode, bytes memory err) internal {
-        bytes memory payload = _linkPayload(w, platformId, idNode, "", _admin());
+        bytes memory payload = _linkPayload(w, platformId, idNode, "");
         vm.prank(w);
         vm.expectRevert(err);
-        IWebWallet(w).linkIdentity(platformId, V1, payload, _admin());
+        IWebWallet(w).linkIdentity(platformId, V1, payload);
     }
 
     /// A removal login of `(platformId, idNode)` at `w` with no key, submitted by this test.
@@ -170,6 +173,28 @@ contract WalletDirectoryTest is WalletSuite {
         _login(w, X, login, NEW_PK);
     }
 
+    /// Alone, a login that names no wallet signs its batch only with an admin policy at threshold 1; at threshold 2
+    /// a login on each of two platforms does.
+    function test_whenOneLoginIsNotEnough() public {
+        address w = _claim();
+        _link(w, GITHUB, BOB, _key(BOB_PK), _admin());
+        bytes memory limited =
+            _payload(X, ALICE, ADD, abi.encode(vm.getChainId(), address(0), address(0), _key(APP_PK), _ph(_hitOnly())));
+        bytes memory calls =
+            _then(_x(w, 0, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V1, limited, _hitOnly()))));
+        _refuses(w, calls, _direct(w, _pks(APP_PK), calls, true), IWebWallet.ExecutionNotAllowed.selector);
+
+        _threshold(w, 2);
+        Execution memory one = _loginX(w, X, _unnamed(X, ALICE, NEW_PK));
+        _refusesBy(w, _then(one), _pks(NEW_PK), IWebWallet.ExecutionNotSigned.selector);
+        calls = _then(one);
+        _refuses(w, calls, _direct(w, _pks(NEW_PK), calls, true), IWebWallet.ExecutionNotSigned.selector);
+        Execution[] memory both = new Execution[](3);
+        (both[0], both[1], both[2]) = (one, _loginX(w, GITHUB, _unnamed(GITHUB, BOB, CAROL_PK)), _hitX());
+        _runsBy(w, abi.encode(both), _pks(NEW_PK, CAROL_PK));
+        assertEq(IWebWallet(w).sessionOf(_key(CAROL_PK)).identity, _identity(GITHUB, BOB), "the second login");
+    }
+
     // ─── One identity, one wallet ───────────────────────────────────
 
     /// An identity linked at a wallet links nowhere else, starts no wallet of its own and logs in nowhere else.
@@ -229,7 +254,6 @@ contract WalletDirectoryTest is WalletSuite {
         address other = _claimAs(GITHUB, BOB, 0, BOB_PK);
         address own = factory.walletAddress(GOOGLE, CAROL, 0);
         _link(w, GOOGLE, CAROL, "", _admin());
-        uint64 linked = googleStub.observedAt();
         bytes memory keyed = _payload(GOOGLE, CAROL, REMOVE, _txData(w, mallory, _key(CAROL_PK), _ph(_admin())));
         vm.prank(mallory);
         IWebWallet(w).removeSessionsByLogin(GOOGLE, V1, keyed, _admin());
@@ -238,19 +262,57 @@ contract WalletDirectoryTest is WalletSuite {
         assertEq(registry.walletFor(X, ALICE), w, "the genesis left its wallet");
 
         _remove(w, GOOGLE, CAROL);
+        uint64 removed = googleStub.observedAt();
         assertEq(registry.walletFor(GOOGLE, CAROL), own, "the removal kept the entry");
-        bytes memory link = _linkPayload(other, GOOGLE, CAROL, "", _admin());
-        googleStub.setObservedAt(linked);
+        bytes memory link = _linkPayload(other, GOOGLE, CAROL, "");
+        googleStub.setObservedAt(removed);
         vm.prank(other);
-        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, linked, linked));
-        IWebWallet(other).linkIdentity(GOOGLE, V1, link, _admin());
-        googleStub.setObservedAt(linked + 1);
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, removed, removed));
+        IWebWallet(other).linkIdentity(GOOGLE, V1, link);
+        googleStub.setObservedAt(removed + 1);
         vm.prank(other);
-        IWebWallet(other).linkIdentity(GOOGLE, V1, link, _admin());
+        IWebWallet(other).linkIdentity(GOOGLE, V1, link);
         assertEq(registry.walletFor(GOOGLE, CAROL), other, "the identity did not move");
 
         _rootW(other, abi.encodeCall(IIdentityAdmin.unlink, (_identity(GOOGLE, CAROL))));
         assertEq(registry.walletFor(GOOGLE, CAROL), own, "the unlink kept the entry");
+    }
+
+    /// Carol's Google login observed at `at`, which `w` submits itself: a link there, or a removal, with `key` or
+    /// none. Refused as no newer than `known`, unless that is zero.
+    function _carolAt(address w, bytes32 domain, bytes memory key, uint64 at, uint64 known) internal {
+        bytes memory payload =
+            _payload(GOOGLE, CAROL, domain, _txData(w, key, key.length == 0 ? bytes32(0) : _ph(_admin())));
+        googleStub.setObservedAt(at);
+        if (known != 0) vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, at, known));
+        vm.prank(w);
+        if (domain == REMOVE) IWebWallet(w).removeSessionsByLogin(GOOGLE, V1, payload, _admin());
+        else IWebWallet(w).linkIdentity(GOOGLE, V1, payload);
+    }
+
+    /// A removal by login is newer than the login that last changed the entry, and no older login follows it: not a
+    /// link left unused, nor another removal. One with a key keeps the entry and takes its place the same way. A
+    /// login with no time is refused.
+    function test_aRemovalTakesItsPlaceInTheOrder() public {
+        address w = _claim();
+        address other = _claimAs(GITHUB, BOB, 0, BOB_PK);
+        uint64 t = 1_780_000_000;
+        bytes memory undated = _linkPayload(w, GOOGLE, CAROL, "");
+        googleStub.setObservedAt(0);
+        vm.prank(w);
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, 0, 0));
+        IWebWallet(w).linkIdentity(GOOGLE, V1, undated);
+        _carolAt(w, LINK, "", t, 0);
+        _carolAt(w, REMOVE, "", t - 1, t);
+        _carolAt(w, REMOVE, "", t, t);
+        _carolAt(w, REMOVE, "", t + 10, 0);
+        _carolAt(other, LINK, "", t + 5, t + 10);
+
+        _carolAt(w, LINK, "", t + 20, 0);
+        _carolAt(w, REMOVE, "", t + 15, t + 20);
+        _carolAt(w, REMOVE, _key(CAROL_PK), t + 30, 0);
+        _carolAt(w, REMOVE, "", t + 25, t + 30);
+        assertTrue(IWebWallet(w).isLinked(_identity(GOOGLE, CAROL)), "an older removal unlinked Carol");
     }
 
     /// `forget` clears only the caller's own entry, and never reverts.
@@ -283,23 +345,28 @@ contract WalletDirectoryTest is WalletSuite {
 
     // ─── Release ────────────────────────────────────────────────────
 
-    /// A removal login of Alice's X identity at `w` that `by` submits, with `key`.
+    /// A login of Alice's X identity releasing it from `w`, that `by` submits, with `key`.
     function _releasePayload(address w, address by, bytes memory key) internal returns (bytes memory) {
-        return _payload(X, ALICE, REMOVE, _txData(w, by, key, 0));
+        return _payload(X, ALICE, RELEASE, _txData(w, by, key, 0));
     }
 
-    /// Alice's identity, linked at a contract that is no wallet, is freed by her login whatever the contract answers.
+    /// Alice's identity, linked at a contract that is no wallet, is freed by her login whatever the contract answers,
+    /// and the contract cannot spend that login first.
     function test_aReleaseFreesTheIdentityFromAStrangersContract() public {
         address own = factory.createWallet(X, ALICE, 0);
         for (uint8 i; i <= uint8(type(Stranger.Answer).max); ++i) {
             Stranger s = new Stranger(Stranger.Answer(i), abi.encode(X, ALICE, uint256(0)));
-            s.enter(registry, LINK, X, _linkPayload(address(s), X, ALICE, "", _admin()));
+            s.spend(registry, LINK, X, _linkPayload(address(s), X, ALICE, ""), address(s));
             _loginRefused(own, X, _named(own, X, ALICE, ALICE_PK), ALICE_PK, _elsewhere(address(s)));
 
             bytes memory payload = _releasePayload(address(s), relayer, "");
             vm.prank(mallory);
             vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.WrongSubmitter.selector, mallory, relayer));
             registry.release(X, V1, payload);
+            vm.expectRevert(abi.encodeWithSelector(IOperationLists.ForeignOperationDomain.selector, RELEASE));
+            s.spend(registry, REMOVE, X, payload, relayer);
+            vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.UnknownOperationDomain.selector, RELEASE));
+            s.spend(registry, RELEASE, X, payload, relayer);
             vm.prank(relayer);
             registry.release{gas: 10_000_000}(X, V1, payload);
             assertTrue(registry.spentDigests(_digestOf(payload)), "digest unspent");
@@ -310,7 +377,7 @@ contract WalletDirectoryTest is WalletSuite {
 
     /// A factory wallet's entry is not released, its genesis or another identity's, at any gas: its own removal by
     /// login also kills the sessions. Nor is a missing entry, nor by a login that names another wallet or a key, or
-    /// is not newer than the link.
+    /// is not newer than the link; and no older link follows the release.
     function test_releaseRefusals() public {
         vm.startPrank(relayer);
         bytes memory payload = _releasePayload(address(0), relayer, "");
@@ -318,7 +385,7 @@ contract WalletDirectoryTest is WalletSuite {
         registry.release(X, V1, payload);
 
         Stranger s = new Stranger(Stranger.Answer.Reverts, "");
-        s.enter(registry, LINK, X, _linkPayload(address(s), X, ALICE, "", _admin()));
+        s.spend(registry, LINK, X, _linkPayload(address(s), X, ALICE, ""), address(s));
         uint64 linked = xStub.observedAt();
         payload = _releasePayload(mallory, relayer, "");
         vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.WrongWallet.selector, address(s), mallory));
@@ -332,13 +399,18 @@ contract WalletDirectoryTest is WalletSuite {
         registry.release(X, V1, payload);
         xStub.setObservedAt(linked + 1);
         registry.release(X, V1, payload);
+        payload = _linkPayload(address(s), X, ALICE, "");
+        xStub.setObservedAt(linked);
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, linked, linked + 1));
+        s.spend(registry, LINK, X, payload, address(s));
+        xStub.setObservedAt(linked + 2);
         vm.stopPrank();
 
         address w = _claim();
         for (uint256 i; i < 2; ++i) {
             (bytes32 platformId, bytes32 idNode) = i == 0 ? (X, ALICE) : (GOOGLE, CAROL);
             _link(w, platformId, idNode, "", _admin());
-            payload = _payload(platformId, idNode, REMOVE, _txData(w, relayer, "", 0));
+            payload = _payload(platformId, idNode, RELEASE, _txData(w, relayer, "", 0));
             vm.prank(relayer);
             vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.ReleaseRefused.selector, w));
             registry.release(platformId, V1, payload);
@@ -372,5 +444,28 @@ contract WalletDirectoryTest is WalletSuite {
         assertEq(reads.length, 0, "validation read the registry");
         _handle(op);
         assertFalse(IWebWallet(w).isLinked(_identity(GITHUB, BOB)), "control: the execution did not unlink");
+    }
+
+    /// The entry moves between a UserOperation's validation and its execution: the old wallet's operation still runs,
+    /// since its sessions never depend on the entry, and a login in it is refused as it would be alone.
+    function test_theEntryMovesAfterValidation() public {
+        address w = _claim();
+        vm.warp(_now() + 1);
+        bytes memory login = _named(w, X, ALICE, NEW_PK);
+        bytes memory add = abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V1, login, _admin()));
+        PackedUserOperation memory hit = _signed(_op(w, _hitCall()), _pks(ALICE_PK));
+        PackedUserOperation memory late = _signed(_opN(w, 1, _exec(w, add)), _pks(ALICE_PK));
+        assertNotEq(_answer(hit), 1, "not validated");
+        assertNotEq(_answer(late), 1, "not validated");
+        address next = _claimAs(X, ALICE, 1, ALICE2_PK);
+        uint64 moved = xStub.observedAt();
+        vm.startPrank(EP);
+        (bool ok,) = w.call(hit.callData);
+        assertTrue(ok, "the old wallet's operation");
+        assertEq(target.last(), w, "the hit");
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, moved, moved));
+        (ok,) = w.call(late.callData);
+        vm.stopPrank();
+        assertEq(registry.walletFor(X, ALICE), next, "the entry");
     }
 }

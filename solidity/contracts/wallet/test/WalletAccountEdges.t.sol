@@ -85,7 +85,7 @@ contract WalletAccountEdgesTest is WalletBase {
         (PackedUserOperation memory op, bytes32 h) = _opWith("");
         op = _signOp(op, 1, _pks(ALICE_PK));
         vm.prank(EP);
-        assertNotEq(IWebWallet(w).validateUserOp(op, h, 0), 1, "control");
+        assertEq(IWebWallet(w).validateUserOp(op, h, 0), _firstWindow(w), "control");
 
         bytes memory truncated = new bytes(valid.length - 1);
         for (uint256 i; i < truncated.length; ++i) {

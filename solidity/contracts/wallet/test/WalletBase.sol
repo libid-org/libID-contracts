@@ -40,10 +40,11 @@ abstract contract WalletBase is Test {
     address internal constant EP = 0x433709009B8330FDa32311DF1C2AFA402eD8D009;
 
     // cast keccak "libid.webwallet.link-identity", "libid.webwallet.add-session",
-    // "libid.webwallet.remove-sessions", "libid.operations", "libid.bind"
+    // "libid.webwallet.remove-sessions", "libid.webwallet.release-identity", "libid.operations", "libid.bind"
     bytes32 internal constant LINK = 0xb76778e70fe9491d05f3d66a477c7f1cb97c40b477b88d0c00442e80bcc4e15c;
     bytes32 internal constant ADD = 0xadc0929729a450db24efd5992bbc0f04693c7d8e9d706da31c8cca0a429d1d59;
     bytes32 internal constant REMOVE = 0x7cabdd831000d819c7b2ae4f79b4d6b566aa21992764e735f944b1459cb43c1b;
+    bytes32 internal constant RELEASE = 0x3d75475ea1de00ebfe0f2cea521a20e22a7c789c468d40ea495d2eef5ad5b161;
     bytes32 internal constant OPERATIONS = 0x60b329d7366897b03545eb9f63f4a707253258ee2e1cd0ba3a8973aa4959e967;
     bytes32 internal constant BIND = 0x4d59cd4487de0a5957f8c83addaac7a1238175aa5c29eeea2fbef57a8f5165ac;
     // cast keccak "Execute(bytes32 mode,bytes executionCalldata,uint256 value,uint48 at,uint256 nonce,uint48 deadline,uint256[] callGas)"
@@ -235,31 +236,24 @@ abstract contract WalletBase is Test {
             CeremonyAuthorization.digest(p.operationDomain, p.ceremonyVersion, p.authorizationNonce, p.transactionData);
     }
 
-    /// `w`'s self-call linking `(platformId, idNode)` with session `key` under `p`; an empty key links only.
-    function _linkX(address w, bytes32 platformId, bytes32 idNode, bytes memory key, IIdentityAdmin.Policy memory p)
+    /// `w`'s self-call linking `(platformId, idNode)`; a `key` in its proof is refused.
+    function _linkX(address w, bytes32 platformId, bytes32 idNode, bytes memory key)
         internal
         returns (Execution memory)
     {
-        return _linkWith(w, platformId, _linkPayload(w, platformId, idNode, key, p), p);
+        return _linkWith(w, platformId, _linkPayload(w, platformId, idNode, key));
     }
 
-    /// A link proof for `w`; a link only carries policy hash 0.
-    function _linkPayload(
-        address w,
-        bytes32 platformId,
-        bytes32 idNode,
-        bytes memory key,
-        IIdentityAdmin.Policy memory p
-    ) internal returns (bytes memory) {
-        return _payload(platformId, idNode, LINK, _txData(w, key, key.length == 0 ? bytes32(0) : _ph(p)));
-    }
-
-    function _linkWith(address w, bytes32 platformId, bytes memory payload, IIdentityAdmin.Policy memory p)
+    /// A link proof for `w`, with policy hash 0.
+    function _linkPayload(address w, bytes32 platformId, bytes32 idNode, bytes memory key)
         internal
-        pure
-        returns (Execution memory)
+        returns (bytes memory)
     {
-        return _x(w, 0, abi.encodeCall(IIdentityAdmin.linkIdentity, (platformId, V1, payload, p)));
+        return _payload(platformId, idNode, LINK, _txData(w, key, 0));
+    }
+
+    function _linkWith(address w, bytes32 platformId, bytes memory payload) internal pure returns (Execution memory) {
+        return _x(w, 0, abi.encodeCall(IIdentityAdmin.linkIdentity, (platformId, V1, payload)));
     }
 
     /// A login proof that `by` submits to `w`, adding `key` under `p`.
@@ -576,6 +570,15 @@ abstract contract WalletBase is Test {
                 if (s.isWrite && !s.reverted && s.previousValue != s.newValue) revert(string.concat("wrote: ", why));
             }
         }
+    }
+
+    function _window(uint48 validAfter, uint48 validUntil) internal pure returns (uint256) {
+        return (uint256(validAfter) << 208) | (uint256(validUntil) << 160);
+    }
+
+    /// The window of Alice's first session, which validation answers at quorum.
+    function _firstWindow(address w) internal view returns (uint256) {
+        return _window(IWebWallet(w).sessionOf(_key(ALICE_PK)).activeAt, 0);
     }
 
     /// The block time; `block.timestamp` can be cached across `vm.warp` under via-IR.

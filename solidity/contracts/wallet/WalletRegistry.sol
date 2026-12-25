@@ -11,7 +11,13 @@ import {IProofVerifier} from "../ceremony/IProofVerifier.sol";
 import {OperationList} from "../ceremony/OperationList.sol";
 import {memoryWord} from "../common/MemoryWord.sol";
 import {IWalletFactory} from "./IWalletFactory.sol";
-import {ADD_SESSION_DOMAIN, IWalletRegistry, LINK_IDENTITY_DOMAIN, REMOVE_SESSIONS_DOMAIN} from "./IWalletRegistry.sol";
+import {
+    ADD_SESSION_DOMAIN,
+    IWalletRegistry,
+    LINK_IDENTITY_DOMAIN,
+    RELEASE_IDENTITY_DOMAIN,
+    REMOVE_SESSIONS_DOMAIN
+} from "./IWalletRegistry.sol";
 import {IIdentityAdmin} from "./IWebWallet.sol";
 import {identityOf} from "./WalletStorage.sol";
 
@@ -20,7 +26,7 @@ import {identityOf} from "./WalletStorage.sol";
 ///         the one wallet of each identity on this chain.
 /// @dev Behind a UUPS proxy, owned like WalletFactory. The digest is the nullifier (REQ-COMMON-03A).
 contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgradeable {
-    /// An identity's wallet, and when the login that last changed it was observed.
+    /// An identity's wallet, and when the login that last changed it, or removed sessions there, was observed.
     struct Entry {
         address wallet;
         uint64 observedAt;
@@ -67,6 +73,7 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
         // Only an add-session may name no wallet.
         address unnamed = domain == ADD_SESSION_DOMAIN ? _orFirst(wallet, platformId, claimed.idNode) : address(0);
         bytes memory key = _key(data, msg.sender, unnamed, submitter, policyHash);
+        _spend(claimed.sessionId);
         if (wallet != msg.sender) {
             // A link gives an identity its first wallet. A login gives it one of its own factory wallets, at first or
             // in place of another: the way out of a lost one.
@@ -76,8 +83,10 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
                     && (wallet == address(0) || _genesisOf(wallet) == identity);
             if (!enters) revert IdentityElsewhere(wallet);
             _enter(identity, msg.sender, claimed.metadataObservedAt);
+        } else if (domain == REMOVE_SESSIONS_DOMAIN) {
+            // No link or removal older than this one follows it.
+            _order(identity, claimed.metadataObservedAt);
         }
-        _spend(claimed.sessionId);
         return Checked({identity: identity, key: key, app: claimed.clientIdentifier});
     }
 
@@ -94,7 +103,7 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
 
     function release(bytes32 platformId, uint16 verifierVersion, bytes calldata payload) external payable {
         (ICeremony.VerifiedClaim memory claimed, bytes memory data) =
-            _verify(REMOVE_SESSIONS_DOMAIN, platformId, verifierVersion, payload);
+            _verify(RELEASE_IDENTITY_DOMAIN, platformId, verifierVersion, payload);
         bytes32 identity = identityOf(platformId, claimed.idNode);
         address wallet = _s().entries[identity].wallet;
         if (wallet == address(0) || _genesisOf(wallet) != 0) revert ReleaseRefused(wallet);
@@ -129,6 +138,9 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
 
     function setFactory(IWalletFactory factory_) external onlyOwner {
         if (address(factory_) == address(0)) revert ZeroAddress();
+        if (address(_s().factory) != address(0)) revert FactoryAlreadySet();
+        address registry = factory_.REGISTRY();
+        if (registry != address(this)) revert WrongFactory(registry);
         _s().factory = factory_;
         emit FactoryConfigured(address(factory_));
     }
@@ -163,12 +175,17 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
         $.spentDigests[digest] = true;
     }
 
-    /// Makes `wallet` the identity's, on a login observed after the one that last changed it.
+    /// Makes `wallet` the identity's, on a login newer than the entry's.
     function _enter(bytes32 identity, address wallet, uint64 observedAt) private {
-        Entry storage entry = _s().entries[identity];
-        if (observedAt <= entry.observedAt) revert StaleProof(observedAt, entry.observedAt);
-        (entry.wallet, entry.observedAt) = (wallet, observedAt);
+        _order(identity, observedAt).wallet = wallet;
         emit WalletEntered(identity, wallet);
+    }
+
+    /// The identity's entry, `observedAt` its time from now on; refused unless later than the one it had.
+    function _order(bytes32 identity, uint64 observedAt) private returns (Entry storage entry) {
+        entry = _s().entries[identity];
+        if (observedAt <= entry.observedAt) revert StaleProof(observedAt, entry.observedAt);
+        entry.observedAt = observedAt;
     }
 
     /// `wallet`, or the identity's own factory wallet at salt 0 when it is zero.

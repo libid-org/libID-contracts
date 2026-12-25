@@ -7,6 +7,7 @@ import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.s
 
 import {IWalletFactory} from "../IWalletFactory.sol";
 import {IWalletForwarder} from "../IWalletForwarder.sol";
+import {IOperationLists} from "../../ceremony/IOperationLists.sol";
 import {IWalletRegistry} from "../IWalletRegistry.sol";
 import {AUTHORIZED_MODE, IIdentityAdmin, IWalletCore, IWebWallet} from "../IWebWallet.sol";
 import {CallTarget, IUserOpHash, WalletBase} from "./WalletBase.sol";
@@ -82,7 +83,7 @@ contract WalletResetTest is WalletBase {
     /// The key's onboarding batch: link Alice's X identity, then add her admin session.
     function _onboarding() internal returns (bytes memory) {
         return _two(
-            _linkX(a, X, ALICE, "", _admin()),
+            _linkX(a, X, ALICE, ""),
             _x(a, 0, abi.encodeCall(IIdentityAdmin.addSession, (_identity(X, ALICE), _key(ALICE_PK), _admin())))
         );
     }
@@ -293,7 +294,7 @@ contract WalletResetTest is WalletBase {
         _run(
             w,
             _two(
-                _linkX(w, GITHUB, BOB, "", none),
+                _linkX(w, GITHUB, BOB, ""),
                 _x(w, 0, abi.encodeCall(IIdentityAdmin.addSession, (_identity(GITHUB, BOB), _key(BOB_PK), _admin())))
             )
         );
@@ -321,9 +322,9 @@ contract WalletResetTest is WalletBase {
     function test_aRootEpochMoveRetiresEverySignatureBeforeIt() public {
         _onboard();
         IIdentityAdmin.Policy memory none;
-        bytes memory link = _linkPayload(a, GITHUB, BOB, "", none);
+        bytes memory link = _linkPayload(a, GITHUB, BOB, "");
         vm.prank(a);
-        IWebWallet(a).linkIdentity(GITHUB, V1, link, none);
+        IWebWallet(a).linkIdentity(GITHUB, V1, link);
         vm.prank(a);
         IWebWallet(a).addSession(_identity(GITHUB, BOB), _key(BOB_PK), _admin());
         vm.warp(_now() + 1);
@@ -408,11 +409,11 @@ contract WalletResetTest is WalletBase {
     /// A1: on a forwarder account neither a link nor a login, at the head of a batch or not, adds the first session.
     function test_noFirstSessionWithoutTheKeysAddSession() public {
         _delegateTo(fwd);
-        bytes memory keyed = _one(_linkX(a, X, ALICE, _key(ALICE_PK), _admin()));
+        bytes memory keyed = _one(_linkX(a, X, ALICE, _key(ALICE_PK)));
         vm.prank(a, a);
         vm.expectRevert(IWebWallet.LinkSessionRefused.selector);
         IWebWallet(a).reset(keyed);
-        _reset(_one(_linkX(a, X, ALICE, "", _admin())));
+        _reset(_one(_linkX(a, X, ALICE, "")));
         bytes memory login = _loginPayload(a, relayer, X, ALICE, _key(ALICE_PK), _admin());
         vm.prank(relayer);
         vm.expectRevert(IWebWallet.FirstSessionRefused.selector);
@@ -422,7 +423,7 @@ contract WalletResetTest is WalletBase {
         IWebWallet(a).execute(AUTHORIZED_MODE, own);
         // A stranger's batch adding her own session signs only from the next second: still refused.
         Execution[] memory x = new Execution[](2);
-        x[0] = _linkX(a, X, MALLORY, "", _admin());
+        x[0] = _linkX(a, X, MALLORY, "");
         x[1] = _x(a, 0, abi.encodeCall(IIdentityAdmin.addSession, (_identity(X, MALLORY), _key(MALLORY_PK), _admin())));
         bytes memory data = _signed(a, _pks(MALLORY_PK), abi.encode(x));
         vm.prank(mallory);
@@ -449,12 +450,30 @@ contract WalletResetTest is WalletBase {
         assertTrue(IWebWallet(a).isLinked(_identity(X, ALICE)), "the account cannot link again");
         vm.revertToState(state);
 
-        bytes memory removal = _payload(X, ALICE, REMOVE, _txData(a, relayer, "", 0));
+        bytes memory release = _payload(X, ALICE, RELEASE, _txData(a, relayer, "", 0));
         vm.prank(relayer);
-        registry.release(X, V1, removal);
+        registry.release(X, V1, release);
         data = _signed(own, _pks(ALICE2_PK), _one(_loginX(own, X, ALICE, ALICE2_PK, _admin())));
         IWebWallet(own).execute(AUTHORIZED_MODE, data);
         assertTrue(IWebWallet(own).sessionOf(_key(ALICE2_PK)).admin, "the identity did not move");
+    }
+
+    /// The submitter a removal login names cannot turn it into a release, which would keep the link and the sessions,
+    /// nor a release into a removal.
+    function test_aRemovalIsNoRelease() public {
+        _onboard();
+        IIdentityAdmin.Policy memory none;
+        bytes memory removal = _payload(X, ALICE, REMOVE, _txData(a, relayer, "", 0));
+        bytes memory release = _payload(X, ALICE, RELEASE, _txData(a, relayer, "", 0));
+        vm.startPrank(relayer);
+        vm.expectRevert(abi.encodeWithSelector(IOperationLists.ForeignOperationDomain.selector, REMOVE));
+        registry.release(X, V1, removal);
+        vm.expectRevert(abi.encodeWithSelector(IOperationLists.ForeignOperationDomain.selector, RELEASE));
+        IWebWallet(a).removeSessionsByLogin(X, V1, release, none);
+        IWebWallet(a).removeSessionsByLogin(X, V1, removal, none);
+        vm.stopPrank();
+        assertFalse(IWebWallet(a).isLinked(_identity(X, ALICE)), "still linked");
+        assertEq(IWebWallet(a).sessionOf(_key(ALICE_PK)).identity, bytes32(0), "the session lives");
     }
 
     /// Not even the batch of a `reset` calls the registry.
@@ -470,10 +489,9 @@ contract WalletResetTest is WalletBase {
     /// key still revokes a limited session.
     function test_theKeyRevokesALimitedSessionBelowTheThreshold() public {
         _onboard();
-        IIdentityAdmin.Policy memory none;
-        bytes memory link = _linkPayload(a, GITHUB, BOB, "", none);
+        bytes memory link = _linkPayload(a, GITHUB, BOB, "");
         vm.prank(a);
-        IWebWallet(a).linkIdentity(GITHUB, V1, link, none);
+        IWebWallet(a).linkIdentity(GITHUB, V1, link);
         vm.startPrank(a);
         IWebWallet(a).addSession(_identity(GITHUB, BOB), _key(BOB_PK), _admin());
         IWebWallet(a).addSession(_identity(X, ALICE), _key(MALLORY_PK), _hitOnly());
@@ -600,7 +618,7 @@ contract WalletResetTest is WalletBase {
     /// Acceptance 4: the key's own call to the registry names the account the identity's wallet and links nothing.
     function test_theKeysDirectCheckLinksNothing() public {
         _onboard();
-        bytes memory payload = _linkPayload(a, GITHUB, BOB, "", _admin());
+        bytes memory payload = _linkPayload(a, GITHUB, BOB, "");
         vm.prank(a, a);
         registry.check(LINK, GITHUB, V1, payload, a, 0);
         assertTrue(registry.spentDigests(_digestOf(payload)), "the proof is unspent");

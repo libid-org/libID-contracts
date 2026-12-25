@@ -95,7 +95,7 @@ contract WalletLoginsTest is WalletSuite {
 
     /// Dave's entry names `w`, which has not linked him: only the key's own check at an EIP-7702 account leaves this.
     function _enterDave(address w) internal {
-        bytes memory payload = _linkPayload(w, GITHUB, DAVE, "", _none());
+        bytes memory payload = _linkPayload(w, GITHUB, DAVE, "");
         vm.prank(w);
         registry.check(LINK, GITHUB, V1, payload, w, 0);
     }
@@ -408,8 +408,8 @@ contract WalletLoginsTest is WalletSuite {
             bytes memory call;
             if (i == 0) call = abi.encodeCall(IIdentityAdmin.addSession, (alice, _key(APP_PK), _admin()));
             if (i == 1) {
-                bytes memory dave = _linkPayload(w, GITHUB, DAVE, "", none);
-                call = abi.encodeCall(IIdentityAdmin.linkIdentity, (GITHUB, V1, dave, none));
+                bytes memory dave = _linkPayload(w, GITHUB, DAVE, "");
+                call = abi.encodeCall(IIdentityAdmin.linkIdentity, (GITHUB, V1, dave));
             }
             if (i == 2) call = abi.encodeCall(IIdentityAdmin.setAppList, (alice, _apps("client")));
             if (i == 3) call = abi.encodeCall(IIdentityAdmin.revokeSession, (_key(ALICE2_PK)));
@@ -430,8 +430,7 @@ contract WalletLoginsTest is WalletSuite {
     /// The head ends at a link, so the new identity's login keeps the next-second rule.
     function test_aLinkThenItsLoginCannotSignTheBatch() public {
         address w = _wallet(1, 1);
-        IIdentityAdmin.Policy memory none;
-        Execution memory link = _linkWith(w, GITHUB, _linkPayload(w, GITHUB, DAVE, "", none), none);
+        Execution memory link = _linkWith(w, GITHUB, _linkPayload(w, GITHUB, DAVE, ""));
         bytes memory calls = _three(link, _loginX(w, GITHUB, DAVE, NEW_PK, _admin()), _hitX());
         _refusesBy(w, calls, _pks(NEW_PK), NOT_SIGNED);
         assertFalse(IWebWallet(w).isLinked(_identity(GITHUB, DAVE)), "the link stayed");
@@ -832,7 +831,7 @@ contract WalletLoginsTest is WalletSuite {
     /// The fresh wallet's own link of `payload`.
     function _ownLink(address w, bytes memory payload) internal {
         vm.prank(w);
-        IWebWallet(w).linkIdentity(X, V1, payload, _admin());
+        IWebWallet(w).linkIdentity(X, V1, payload);
     }
 
     function _fresh() internal returns (address w) {
@@ -878,7 +877,7 @@ contract WalletLoginsTest is WalletSuite {
         bytes memory payload = _payload(X, ALICE, OPERATIONS, operationList(ADD, add, BIND, hex"ff"));
         vm.expectRevert(IOperationLists.NoOwnOperation.selector);
         vm.prank(w);
-        IWebWallet(w).linkIdentity(X, V1, payload, _app());
+        IWebWallet(w).linkIdentity(X, V1, payload);
         IWebWallet(w).addSessionByLogin(X, V1, payload, _app());
         assertEq(IWebWallet(w).sessionOf(_key(ALICE2_PK)).identity, _identity(X, ALICE), "no session");
 
