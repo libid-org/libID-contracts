@@ -102,6 +102,11 @@ contract IdentityRegistryUpgradeForkTest is Test {
         registry.upgradeToAndCall(address(impl), "");
         assertEq(address(uint160(uint256(vm.load(address(registry), ERC1967Utils.IMPLEMENTATION_SLOT)))), address(impl));
         assertEq(_state(firstClaim), before, "the upgrade changed what the registry reads");
+        assertEq(registry.walletRegistry(), address(0), "the wallet registry's slot was in use");
+        vm.prank(owner);
+        registry.setWalletRegistry(host);
+        assertEq(registry.walletRegistry(), host);
+        assertEq(_state(firstClaim), before, "setting the wallet registry changed what the registry reads");
 
         (bytes memory second, ICeremony.VerifiedClaim memory secondClaim) = _claim(2);
         vm.expectEmit(true, true, false, true, address(registry));

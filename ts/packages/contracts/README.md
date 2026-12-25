@@ -296,8 +296,8 @@ hash 0. The submitter is the address that calls the wallet with the proof:
 the wallet itself for a link or for a login in its own batch.
 `RELEASE_IDENTITY_DOMAIN` is for `WalletRegistry.release` alone: the same data
 with an empty key, the identity's entry as the wallet, and the registry's
-caller as the submitter. Offer it only where the entry does not link the
-identity. A login under
+caller as the submitter. Offer it only where the entry's `isLinked` is false
+or fails, or where a removal there left `walletFor` unchanged. A login under
 `ADD_SESSION_DOMAIN` may name no wallet: with a key and the zero address for
 both, it goes to the wallet `WalletRegistry.walletFor(platformId, idNode)`
 gives, which submits it itself. So an app can ask for the login before it

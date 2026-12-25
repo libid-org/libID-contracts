@@ -245,12 +245,10 @@ contract IdentityWalletBindTest is WalletBase {
         _bind(w, X, _payload(X, ALICE, OPERATIONS, operationList(BIND_WALLET, wallet, ADD, hex"")));
     }
 
-    /// The owner alone sets the wallet registry, and may unset it. It is at slot 10 of the namespace, which no field
-    /// before it used, so an upgraded registry has none until it is set.
+    /// The owner alone sets the wallet registry, and may unset it. It is at slot 10 of the namespace.
     function test_theOwnerSetsTheWalletRegistry() public {
         // cast index-erc7201 libid.storage.IdentityRegistry
         bytes32 slot = bytes32(0x3e5d6a26bfa3232a8c483e2003eb4b3008d01c0d1cf6c69b6ad133fd72694000 + uint256(10));
-        assertEq(vm.load(address(identities), slot), 0, "slot 10 is in use");
         vm.prank(mallory);
         vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, mallory));
         identities.setWalletRegistry(mallory);

@@ -195,6 +195,9 @@ factory.createAndExecute{value: loginFee}(platformId, idNode, 0, AUTHORIZED_MODE
 - `walletFor` gives salt 0 to an identity that has no wallet. When it gives
   another address, the identity is linked there: that wallet takes the same
   login, with no `createAndExecute`.
+- After any login, go on only if `walletFor` is the identity's own factory
+  wallet at salt 0, or a wallet the person recognises. A phished link can
+  make it a stranger's.
 - The login need not name the wallet: see
   [A login that names no wallet](#a-login-that-names-no-wallet).
 - Any failure reverts the whole transaction, the deployment included, and
@@ -502,7 +505,7 @@ key and the app. The wallet applies the result.
 - `linkIdentity(platformId, verifierVersion, payload)`
   (`libid.webwallet.link-identity`) is the wallet's own call, so it names
   the wallet as its submitter. It carries no key (`LinkSessionRefused`) and
-  policy hash 0 (`WrongPolicy`).
+  policy hash 0 (`BadTransactionData`).
 
 A proof's transaction data is
 
@@ -553,7 +556,9 @@ open. The wallet asks the registry only when a login, a link or an unlink
 runs, never while a UserOperation is validated, so ERC-7562 bundlers accept
 its operations. A wrong or phished link does not hold an identity: its
 owner's next login takes it out, with `removeSessionsByLogin` at a wallet
-that links it, or with `release` at any other contract.
+that links it, or with `release` at any other contract. A hostile contract
+can answer `isLinked` with true: offer `release` also when a removal there
+left `walletFor` unchanged.
 
 An entry changes in these ways only:
 
@@ -618,14 +623,18 @@ login opens the wallet the identity is linked to. Any other form with a zero
 address is refused.
 
 One such login signs its batch alone only with an admin policy, at a wallet
-whose threshold is 1. At a higher threshold the batch starts with logins on
-as many platforms, and their keys sign it together (`ExecutionNotSigned`
-otherwise). With a limited policy the wallet's other keys sign the batch: a
-limited session may not call the wallet, not even with its own login
-(`ExecutionNotAllowed`).
+whose threshold is 1. At a higher threshold admin keys on as many platforms
+sign together: keys of logins at the head of the batch, or admin keys the
+wallet already has (`ExecutionNotSigned` otherwise). With a limited policy
+the wallet's other keys sign the batch. The login's own key cannot: a limited
+session may not call the wallet, not even with its own login
+(`ExecutionNotAllowed` at threshold 1, `ExecutionNotSigned` above it).
 
 The proof still names one chain and one key. Read `walletFor` once the
-identity is known, then let the key sign the batch for that address.
+identity is known. Go on only if it is the identity's own factory wallet at
+salt 0, or a wallet the person recognises: a phished link can make it a
+stranger's, and what the person sends there is the stranger's. Then let the
+key sign the batch for that address.
 
 ### The handle in the same login
 
@@ -645,7 +654,10 @@ wallet can send it.
 - A list carries one bind entry, under either domain, not both
   (`SeveralOwnOperations`).
 
-An app reads `idBinding(idNode)` and `walletRegistry()` after the login. When
+An app checks `walletFor` after the login as
+[above](#a-login-that-names-no-wallet), before the payload leaves it: at a
+stranger's wallet this entry also gives away the handle and its escrow. It
+then reads `idBinding(idNode)` and `walletRegistry()`. When
 the id is held elsewhere, or the chain has no wallet registry set, it leaves
 the bind and the escrow claim out of the batch. Otherwise the whole batch
 reverts. None is set when `walletRegistry()` is zero, or reverts: an
@@ -852,9 +864,11 @@ A wallet trusts the parties below, with no timelock.
   roots (`setTrustRoots`, and `setJwtRoots` for OIDC platforms).
 - **The owners of `WalletRegistry` and `WalletFactory`** also decide where a
   `bind-wallet` login lands, since `IdentityRegistry` asks `walletFor`. They
-  can give a handle nobody holds, and what waits in its escrow, to another
-  address, never a handle that is held. `IdentityRegistry`'s owner chooses
-  which registry it asks. Give all three the same owner: nothing checks it.
+  can give a handle whose id nobody holds, and what waits in its escrow, to
+  another address. An id that is held never moves this way, but a handle the
+  platform has given to an id nobody holds does. `IdentityRegistry`'s owner
+  chooses which registry it asks. Give all three the same owner: nothing
+  checks it.
 - **The notary is the trust root.** A notary signature makes a login proof
   valid on every platform: X and GitHub proofs carry notarized sessions, and
   the Google and Telegram keys come from notarized readings.
@@ -889,6 +903,11 @@ that signs from the next second, or the batch whose head sends the login.
   stranger's may be a genuine factory wallet. After the login an app goes on
   only if `walletFor` is the identity's own factory wallet at salt 0, or a
   wallet the person recognises.
+- **That check can be raced.** Someone with an unused phished link login can
+  enter it after the app's check and before the person's batch. The batch
+  reverts, and its payload is public. The stranger's wallet then uses the
+  `bind-wallet` entry to take a handle whose id nobody holds, and its escrow.
+  Send such a batch privately, not through a public mempool.
 - **A `bind-wallet` proof on another chain.** The entry names no chain, so
   until the proof expires it also works on another chain with the registry at
   the same address. There the handle goes to the wallet that chain's entry
@@ -903,8 +922,9 @@ that signs from the next second, or the batch whose head sends the login.
   would lie if asked. So a person can release their identity from an account
   that still links it. Its sessions there then work until the account's key
   unlinks it, and the account refuses its logins, a removal included, until
-  it is linked there again. Use `removeSessionsByLogin` at the account, and
-  offer `release` only where `isLinked` is false or fails.
+  it is linked there again. Use `removeSessionsByLogin` at the account. Offer
+  `release` where `isLinked` is false or fails, or where a removal there left
+  `walletFor` unchanged.
 - **ERC-1271 below quorum is not charged.** A session's ERC-1271 signature
   for a listed app domain is not charged to its allowances. Do not list
   Permit2 or a token's permit domain for a limited session: the session

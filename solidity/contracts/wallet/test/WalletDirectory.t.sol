@@ -174,7 +174,7 @@ contract WalletDirectoryTest is WalletSuite {
     }
 
     /// Alone, a login that names no wallet signs its batch only with an admin policy at threshold 1; at threshold 2
-    /// a login on each of two platforms does.
+    /// it does with an admin key the wallet has on another platform, or with a login there.
     function test_whenOneLoginIsNotEnough() public {
         address w = _claim();
         _link(w, GITHUB, BOB, _key(BOB_PK), _admin());
@@ -189,6 +189,9 @@ contract WalletDirectoryTest is WalletSuite {
         _refusesBy(w, _then(one), _pks(NEW_PK), IWebWallet.ExecutionNotSigned.selector);
         calls = _then(one);
         _refuses(w, calls, _direct(w, _pks(NEW_PK), calls, true), IWebWallet.ExecutionNotSigned.selector);
+        calls = _then(_x(w, 0, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V1, limited, _hitOnly()))));
+        _refuses(w, calls, _direct(w, _pks(APP_PK), calls, true), IWebWallet.ExecutionNotSigned.selector);
+        _runsBy(w, _two(_loginX(w, X, _unnamed(X, ALICE, ALICE2_PK)), _hitX()), _pks(ALICE2_PK, BOB_PK));
         Execution[] memory both = new Execution[](3);
         (both[0], both[1], both[2]) = (one, _loginX(w, GITHUB, _unnamed(GITHUB, BOB, CAROL_PK)), _hitX());
         _runsBy(w, abi.encode(both), _pks(NEW_PK, CAROL_PK));
