@@ -25,7 +25,7 @@ export interface Session {
   readonly authority: string
   readonly method: string
   readonly path: string
-  /** The request-line prefix the verifier compares byte for byte. */
+  /** The whole request line the verifier compares byte for byte, CRLF included. */
   readonly requestLine: string
 }
 
@@ -84,7 +84,7 @@ export const X: Profile = {
       authority: 'api.x.com',
       method: 'POST',
       path: '/2/oauth2/token',
-      requestLine: 'POST /2/oauth2/token ',
+      requestLine: 'POST /2/oauth2/token HTTP/1.1\r\n',
     },
     requiredHeaders: ['host: api.x.com', 'content-type: application/x-www-form-urlencoded'],
     tokenFields: ['grant_type', 'client_id', 'code', 'redirect_uri', 'code_verifier'],
@@ -94,7 +94,7 @@ export const X: Profile = {
       authority: 'api.x.com',
       method: 'GET',
       path: '/2/users/me',
-      requestLine: 'GET /2/users/me ',
+      requestLine: 'GET /2/users/me HTTP/1.1\r\n',
     },
     requiredHeaders: ['host: api.x.com'],
     idField: 'id',
@@ -116,7 +116,7 @@ export const GITHUB: Profile = {
       authority: 'github.com',
       method: 'POST',
       path: '/login/oauth/access_token',
-      requestLine: 'POST /login/oauth/access_token ',
+      requestLine: 'POST /login/oauth/access_token HTTP/1.1\r\n',
     },
     requiredHeaders: ['host: github.com', 'content-type: application/x-www-form-urlencoded'],
     tokenFields: ['client_id', 'code', 'redirect_uri', 'code_verifier', 'client_secret'],
@@ -126,7 +126,7 @@ export const GITHUB: Profile = {
       authority: 'api.github.com',
       method: 'GET',
       path: '/user',
-      requestLine: 'GET /user ',
+      requestLine: 'GET /user HTTP/1.1\r\n',
     },
     requiredHeaders: ['host: api.github.com'],
     idField: 'id',

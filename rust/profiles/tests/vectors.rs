@@ -91,9 +91,8 @@ fn authority_ids_are_the_ones_the_contract_pins() {
 }
 
 #[test]
-fn the_request_lines_end_in_the_space_that_separates_paths() {
-    // Without it `GET /user ` would prefix `GET /users/me`, and one profile's
-    // path would answer for another's.
+fn the_request_lines_are_whole() {
+    // The CRLF ends the version, so neither the path nor the version can go on.
     for profile in LAUNCH {
         for session in [
             profile.token.map(|s| s.session),
@@ -102,14 +101,9 @@ fn the_request_lines_end_in_the_space_that_separates_paths() {
         .into_iter()
         .flatten()
         {
-            assert!(
-                session.request_line.ends_with(' '),
-                "{:?}",
-                session.request_line
-            );
             assert_eq!(
                 session.request_line,
-                format!("{} {} ", session.method, session.path)
+                format!("{} {} HTTP/1.1\r\n", session.method, session.path)
             );
         }
     }

@@ -67,13 +67,13 @@ library CeremonyProfile {
 
     // --- Sessions -------------------------------------------------------------
 
-    /// @dev The request-line prefix each session sends, trailing space included.
-    ///      The space stops `GET /user` from prefixing `GET /users/me`.
+    /// @dev The whole request line each session sends, its CRLF included, so no
+    ///      byte extends the path or the version.
 
-    bytes internal constant X_TOKEN_REQUEST_LINE = "POST /2/oauth2/token ";
-    bytes internal constant X_IDENTITY_REQUEST_LINE = "GET /2/users/me ";
-    bytes internal constant GITHUB_TOKEN_REQUEST_LINE = "POST /login/oauth/access_token ";
-    bytes internal constant GITHUB_IDENTITY_REQUEST_LINE = "GET /user ";
+    bytes internal constant X_TOKEN_REQUEST_LINE = "POST /2/oauth2/token HTTP/1.1\r\n";
+    bytes internal constant X_IDENTITY_REQUEST_LINE = "GET /2/users/me HTTP/1.1\r\n";
+    bytes internal constant GITHUB_TOKEN_REQUEST_LINE = "POST /login/oauth/access_token HTTP/1.1\r\n";
+    bytes internal constant GITHUB_IDENTITY_REQUEST_LINE = "GET /user HTTP/1.1\r\n";
 
     /// @dev The header lines each request must carry exactly once: `host`
     ///      naming the pinned authority and, on the token request, the
@@ -261,7 +261,7 @@ library CeremonyProfile {
         revert UnknownPlatform(platformId);
     }
 
-    /// @dev The token session's request-line prefix.
+    /// @dev The token session's whole request line, CRLF included.
     function tokenRequestLine(bytes32 platformId) internal pure returns (bytes memory) {
         if (platformId == PLATFORM_X) return X_TOKEN_REQUEST_LINE;
         if (platformId == PLATFORM_GITHUB) return GITHUB_TOKEN_REQUEST_LINE;
@@ -299,7 +299,7 @@ library CeremonyProfile {
         revert UnknownPlatform(platformId);
     }
 
-    /// @dev The identity session's request-line prefix.
+    /// @dev The identity session's whole request line, CRLF included.
     function identityRequestLine(bytes32 platformId) internal pure returns (bytes memory) {
         if (platformId == PLATFORM_X) return X_IDENTITY_REQUEST_LINE;
         if (platformId == PLATFORM_GITHUB) return GITHUB_IDENTITY_REQUEST_LINE;
