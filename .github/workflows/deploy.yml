@@ -19,20 +19,16 @@ name: Deploy the ENS resolver
 #   why. Rename a network without adding its sub to the trust policy and the same
 #   thing happens.
 #
-#   Each environment has its own role, in the AWS account that holds its key,
-#   and stores the role's ARN as its AWS_DEPLOYER_ROLE_ARN secret. The roles
-#   live in grndd-systems/deployment, terraform/envs/libid-<env>/main.tf
-#   (`module.ens_deployer`), and trust this repository's subject:
+#   The `testnet` environment stores the role's ARN as its
+#   AWS_DEPLOYER_ROLE_ARN secret. The role lives in grndd-systems/deployment,
+#   terraform/envs/libid-testnet/main.tf (`module.ens_deployer`), in the AWS
+#   account that holds the key, and trusts this repository's subject:
 #     repo:libid-org@315373131/libID-contracts@1329996262:environment:testnet
-#     repo:libid-org@315373131/libID-contracts@1329996262:environment:mainnet
 #
-# EACH NETWORK HAS ITS OWN DEPLOYER KEY, in its own AWS account. `testnet`
-# signs with alias/libid-testnet-deployer, the owner of `testnet.handles.link`
-# in Sepolia's registry; `mainnet` signs with alias/libid-mainnet-deployer, the
-# owner of `handles.link` in Ethereum's. The `mainnet` environment's protection
-# rule (required reviewers) is the gate on a production deploy: without an
-# approval the job never starts, so the OIDC token is never minted and the role
-# cannot be assumed. Keep it configured.
+# `testnet` signs with alias/libid-testnet-deployer, the owner of
+# `testnet.handles.link` in Sepolia's registry. The mainnet deployer key, the
+# owner of `handles.link` in Ethereum's, signs for chain-configurations' Apply
+# workflow alone (grndd-systems/deployment, terraform/envs/libid-mainnet).
 #
 # `network` NAMES THE ENVIRONMENT, NOT THE CHAIN. It selects the authorization
 # and the RPC endpoint, and those are the only things it selects. Which chain is
@@ -40,6 +36,10 @@ name: Deploy the ENS resolver
 # where ENS exists. Rather than leave that to a comment, the preflight asserts
 # the chain id it reached matches the one the environment expects, so a wrong
 # endpoint fails before it spends anything.
+#
+# Each step that calls the endpoint passes its output through `redact`
+# (scripts/redact.sh), which replaces the RPC URL and the parts of it long enough
+# to be a key. GitHub's own mask matches the secret's exact bytes alone.
 #
 # Every third-party action is pinned by commit SHA, with the tag in a comment,
 # so a moved tag cannot change what executes.
@@ -53,9 +53,8 @@ on:
         type: choice
         options:
           - testnet
-          - mainnet
       ens_name:
-        description: "The ENS name to point at the resolver: handles.link on mainnet, testnet.handles.link on testnet"
+        description: "The ENS name to point at the resolver: testnet.handles.link"
         required: true
         type: string
       gateway_url:
@@ -67,10 +66,10 @@ on:
         required: false
         type: string
       rpc_url:
-        # Normally the endpoint is an ENVIRONMENT secret, so testnet and mainnet
-        # cannot be confused and a keyed provider URL is never printed with the
-        # run parameters. This input exists because a one-shot deploy should not
-        # be blocked on creating a secret; it is meant for a PUBLIC endpoint.
+        # Normally the endpoint is an ENVIRONMENT secret, so a keyed provider URL
+        # is never printed with the run parameters. This input exists because a
+        # one-shot deploy should not be blocked on creating a secret; it is meant
+        # for a PUBLIC endpoint.
         # Do not pass a keyed URL here — dispatch inputs are recorded in the run.
         description: Public RPC endpoint, overriding the ENS_RPC_URL secret
         required: false
@@ -171,50 +170,52 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
-          [ -n "$GATEWAY_URL" ] || { echo "::error::gateway_url is required for ens-resolver"; exit 1; }
-          [ -n "$GATEWAY_SIGNER" ] || { echo "::error::gateway_signer is required for ens-resolver"; exit 1; }
+          source "$GITHUB_WORKSPACE/.github/workflows/scripts/redact.sh"
+          {
+            [ -n "$GATEWAY_URL" ] || { echo "::error::gateway_url is required for ens-resolver"; exit 1; }
+            [ -n "$GATEWAY_SIGNER" ] || { echo "::error::gateway_signer is required for ens-resolver"; exit 1; }
 
-          # ERC-3668 substitutes these. Without them the gateway is reached with
-          # no query at all, and every name fails with an opaque client-side
-          # error while the deploy itself reports success.
-          case "$GATEWAY_URL" in
-            *'{sender}'*'{data}'*) ;;
-            *) echo "::error::gateway_url must carry the {sender} and {data} placeholders"
-               exit 1 ;;
-          esac
+            # ERC-3668 substitutes these. Without them the gateway is reached with
+            # no query at all, and every name fails with an opaque client-side
+            # error while the deploy itself reports success.
+            case "$GATEWAY_URL" in
+              *'{sender}'*'{data}'*) ;;
+              *) echo "::error::gateway_url must carry the {sender} and {data} placeholders"
+                 exit 1 ;;
+            esac
 
-          # The eden/Sepolia confusion the header warns about, made mechanical.
-          case "$NETWORK" in
-            testnet) want=11155111 ;;
-            mainnet) want=1 ;;
-            *) echo "::error::unknown network $NETWORK"; exit 1 ;;
-          esac
-          got=$(cast chain-id --rpc-url "$RPC_URL")
-          if [ "$got" != "$want" ]; then
-            echo "::error::$NETWORK expects chain $want for ENS, but the endpoint is chain $got"
-            exit 1
-          fi
+            # The eden/Sepolia confusion the header warns about, made mechanical.
+            case "$NETWORK" in
+              testnet) want=11155111 ;;
+              *) echo "::error::unknown network $NETWORK"; exit 1 ;;
+            esac
+            got=$(cast chain-id --rpc-url "$RPC_URL")
+            if [ "$got" != "$want" ]; then
+              echo "::error::$NETWORK expects chain $want for ENS, but the endpoint is chain $got"
+              exit 1
+            fi
 
-          node=$(cast namehash "$ENS_NAME")
-          owner=$(cast call "$ENS_REGISTRY" "owner(bytes32)(address)" "$node" --rpc-url "$RPC_URL")
-          before=$(cast call "$ENS_REGISTRY" "resolver(bytes32)(address)" "$node" --rpc-url "$RPC_URL")
-          bal=$(cast balance "$DEPLOYER" --rpc-url "$RPC_URL")
+            node=$(cast namehash "$ENS_NAME")
+            owner=$(cast call "$ENS_REGISTRY" "owner(bytes32)(address)" "$node" --rpc-url "$RPC_URL")
+            before=$(cast call "$ENS_REGISTRY" "resolver(bytes32)(address)" "$node" --rpc-url "$RPC_URL")
+            bal=$(cast balance "$DEPLOYER" --rpc-url "$RPC_URL")
 
-          echo "Chain:    $got"
-          echo "Node:     $node"
-          echo "Owner:    $owner"
-          echo "Resolver: $before  (before)"
-          echo "Balance:  $(cast from-wei "$bal")"
+            echo "Chain:    $got"
+            echo "Node:     $node"
+            echo "Owner:    $owner"
+            echo "Resolver: $before  (before)"
+            echo "Balance:  $(cast from-wei "$bal")"
 
-          if [ "${owner,,}" != "${DEPLOYER,,}" ]; then
-            echo "::error::the deployer ($DEPLOYER) does not own $ENS_NAME ($owner)"
-            exit 1
-          fi
-          if [ "$bal" = "0" ] && [ "$DRY_RUN" != "true" ]; then
-            echo "::error::$DEPLOYER has zero balance — fund it before broadcasting"
-            exit 1
-          fi
-          echo "node=$node" >> "$GITHUB_OUTPUT"
+            if [ "${owner,,}" != "${DEPLOYER,,}" ]; then
+              echo "::error::the deployer ($DEPLOYER) does not own $ENS_NAME ($owner)"
+              exit 1
+            fi
+            if [ "$bal" = "0" ] && [ "$DRY_RUN" != "true" ]; then
+              echo "::error::$DEPLOYER has zero balance — fund it before broadcasting"
+              exit 1
+            fi
+            echo "node=$node" >> "$GITHUB_OUTPUT"
+          } 2>&1 | redact
 
       - name: Summary
         env:
@@ -251,28 +252,31 @@ jobs:
           GATEWAY_SIGNER: ${{ inputs.gateway_signer }}
         run: |
           set -euo pipefail
-          # `--json` BEFORE `--constructor-args`: that list is greedy, so a flag
-          # after it is swallowed as one more constructor value and forge
-          # reports an arity mismatch naming nothing.
-          #
-          # jq builds the string array so a URL carrying a quote stays one
-          # argument. The address array is UNQUOTED — forge's parser rejects a
-          # quoted address.
-          urls=$(jq -nc --arg u "$GATEWAY_URL" '[$u]')
-          addr=$(forge create --aws --broadcast --rpc-url "$RPC_URL" --json \
-            contracts/ens/HandleResolver.sol:HandleResolver \
-            --constructor-args "$OWNER" "$urls" "[$GATEWAY_SIGNER]" \
-            | jq -r '.deployedTo // empty')
-          # Validated, because the next step spends this: `forge create` can
-          # exit 0 with a payload that does not name it, and
-          # `setResolver(node, null)` would abort AFTER a contract was paid for.
-          case "$addr" in
-            0x*) [ ${#addr} -eq 42 ] || addr="" ;;
-            *) addr="" ;;
-          esac
-          [ -n "$addr" ] || { echo "::error::forge create returned no address"; exit 1; }
-          echo "Deployed: $addr"
-          echo "address=$addr" >> "$GITHUB_OUTPUT"
+          source "$GITHUB_WORKSPACE/.github/workflows/scripts/redact.sh"
+          {
+            # `--json` BEFORE `--constructor-args`: that list is greedy, so a flag
+            # after it is swallowed as one more constructor value and forge
+            # reports an arity mismatch naming nothing.
+            #
+            # jq builds the string array so a URL carrying a quote stays one
+            # argument. The address array is UNQUOTED — forge's parser rejects a
+            # quoted address.
+            urls=$(jq -nc --arg u "$GATEWAY_URL" '[$u]')
+            addr=$(forge create --aws --broadcast --rpc-url "$RPC_URL" --json \
+              contracts/ens/HandleResolver.sol:HandleResolver \
+              --constructor-args "$OWNER" "$urls" "[$GATEWAY_SIGNER]" \
+              | jq -r '.deployedTo // empty')
+            # Validated, because the next step spends this: `forge create` can
+            # exit 0 with a payload that does not name it, and
+            # `setResolver(node, null)` would abort AFTER a contract was paid for.
+            case "$addr" in
+              0x*) [ ${#addr} -eq 42 ] || addr="" ;;
+              *) addr="" ;;
+            esac
+            [ -n "$addr" ] || { echo "::error::forge create returned no address"; exit 1; }
+            echo "Deployed: $addr"
+            echo "address=$addr" >> "$GITHUB_OUTPUT"
+          } 2>&1 | redact
 
       - name: Point the name at it
         if: ${{ !inputs.dry_run }}
@@ -283,18 +287,21 @@ jobs:
           ENS_NAME: ${{ inputs.ens_name }}
         run: |
           set -euo pipefail
-          cast send --aws --rpc-url "$RPC_URL" "$ENS_REGISTRY" \
-            "setResolver(bytes32,address)" "$NODE" "$RESOLVER" >/dev/null
-          # Read back and COMPARE: `cast send` exits 0 for a transaction that
-          # reverted, so printing the registry value without checking it would
-          # report success for a name still pointing where it did before.
-          now=$(cast call "$ENS_REGISTRY" "resolver(bytes32)(address)" "$NODE" --rpc-url "$RPC_URL")
-          echo "Resolver: $now"
-          [ "${now,,}" = "${RESOLVER,,}" ] || { echo "::error::the registry did not take it"; exit 1; }
-          # Asked of the registry's resolver, so this probes what a client would
-          # actually reach. One that does not announce ENSIP-10 is never handed
-          # a wildcard name, and the whole arrangement resolves nothing.
-          wildcard=$(cast call "$now" "supportsInterface(bytes4)(bool)" 0x9061b923 --rpc-url "$RPC_URL")
-          echo "ENSIP-10: $wildcard"
-          [ "$wildcard" = "true" ] || { echo "::error::the resolver does not announce ENSIP-10"; exit 1; }
-          echo "_Deployed \`$RESOLVER\` and set it on \`$ENS_NAME\`._" >> "$GITHUB_STEP_SUMMARY"
+          source "$GITHUB_WORKSPACE/.github/workflows/scripts/redact.sh"
+          {
+            cast send --aws --rpc-url "$RPC_URL" "$ENS_REGISTRY" \
+              "setResolver(bytes32,address)" "$NODE" "$RESOLVER" >/dev/null
+            # Read back and COMPARE: `cast send` exits 0 for a transaction that
+            # reverted, so printing the registry value without checking it would
+            # report success for a name still pointing where it did before.
+            now=$(cast call "$ENS_REGISTRY" "resolver(bytes32)(address)" "$NODE" --rpc-url "$RPC_URL")
+            echo "Resolver: $now"
+            [ "${now,,}" = "${RESOLVER,,}" ] || { echo "::error::the registry did not take it"; exit 1; }
+            # Asked of the registry's resolver, so this probes what a client would
+            # actually reach. One that does not announce ENSIP-10 is never handed
+            # a wildcard name, and the whole arrangement resolves nothing.
+            wildcard=$(cast call "$now" "supportsInterface(bytes4)(bool)" 0x9061b923 --rpc-url "$RPC_URL")
+            echo "ENSIP-10: $wildcard"
+            [ "$wildcard" = "true" ] || { echo "::error::the resolver does not announce ENSIP-10"; exit 1; }
+            echo "_Deployed \`$RESOLVER\` and set it on \`$ENS_NAME\`._" >> "$GITHUB_STEP_SUMMARY"
+          } 2>&1 | redact

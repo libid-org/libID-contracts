@@ -2,7 +2,7 @@
 
 Typed, viem-ready ABIs for the libid identity stack (NotaryService,
 CeremonyProofVerifier, GoogleJwtRoots, IdentityRegistry, HandleEscrow,
-ReferralSplitter, HandleResolver, LibidFactory, WTIA9), the errors a bind can
+ReferralSplitter, ReferralSplitterV2, HandleResolver, LibidFactory, WTIA9), the errors a bind can
 revert with, a call builder for every state-changing function, and the identity
 helper layer: handle normalization, node derivation and resolution.
 

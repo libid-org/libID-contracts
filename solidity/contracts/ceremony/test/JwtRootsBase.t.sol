@@ -365,6 +365,55 @@ abstract contract JwtRootsTestBase is Test {
         assertEq(roots.trustedHashExpiresAt(a), landed + 1 hours, "an hour after the rotation");
     }
 
+    // ─── Which keys a reading trusts ────────────────────────────────
+
+    /// RSA keys that name another use, algorithm or operation, each with a
+    /// modulus that would be refused if read.
+    function _keysForOtherUses() internal pure returns (bytes memory) {
+        return abi.encodePacked(
+            '{"kty":"RSA","use":"enc","kid":"enc","n":"AAA+","e":"AQAB"},',
+            '{"kty":"RSA","alg":"RSA-OAEP","kid":"oaep","n":"AAA+","e":"AQAB"},',
+            '{"kty":"RSA","use":"sig","alg":"RS512","kid":"rs512","n":"AAA+","e":"AQAB"},',
+            '{"kty":"RSA","alg":"RS256","key_ops":["encrypt", "wrapKey"],"kid":"ops","n":"AAA+","e":"AQAB"}'
+        );
+    }
+
+    /// A key for another use, algorithm or operation is skipped unread, and a
+    /// reading of such keys alone is refused.
+    function test_aKeyForAnotherUseIsSkipped() public {
+        _refuses(_reading(_body(_keysForOtherUses())), JwtRootsBase.EmptyKeySet.selector);
+
+        bytes memory bare = abi.encodePacked('{"kty":"RSA","kid":"bare","n":"', _modulus("bare"), '","e":"AQAB"}');
+        bytes memory verifies = abi.encodePacked(
+            '{"alg":"RS256","key_ops":[ "sign" , "verify" ],"kid":"ops","n":"', _modulus("ops"), '","e":"AQAB"}'
+        );
+        vm.recordLogs();
+        _rotate(_reading(_body(abi.encodePacked(_keysForOtherUses(), ",", bare, ",", verifies))));
+        (, string[] memory kids, bytes32[] memory moduli) = _lastRotation();
+        assertEq(kids, _names("bare", "ops"), "the kids of the read keys alone");
+        assertEq(moduli, _two(_hash("bare"), _hash("ops")));
+        assertEq(_current().moduli, moduli);
+    }
+
+    /// A skipped key's modulus is never trusted, so a token it signed finds no
+    /// key, even with its kid shared by a key that is read.
+    function test_aSkippedKeyIsNeverTrusted() public {
+        bytes memory enc = abi.encodePacked('{"use":"enc","kid":"k","n":"', _modulus("enc"), '","e":"AQAB"}');
+        _rotate(_reading(_body(abi.encodePacked(enc, ",", _jwk("k", _modulus("sig"))))));
+        assertEq(roots.trustedHashExpiresAt(_hash("enc")), 0, "the skipped key");
+        assertEq(roots.trustedHashExpiresAt(_hash("sig")), _now() + roots.READING_LIFETIME(), "the read key");
+    }
+
+    /// Skipped keys count toward MAX_KEYS.
+    function test_keysForOtherUsesCountTowardTheCap() public {
+        uint256 max = roots.MAX_KEYS();
+        bytes memory list = _jwk("sig", _modulus("sig"));
+        for (uint256 i = 0; i < max; ++i) {
+            list = abi.encodePacked(list, ',{"use":"enc","kid":"', vm.toString(i), '"}');
+        }
+        _refuses(_reading(_body(list)), abi.encodeWithSelector(JwtRootsBase.TooManyKeys.selector, max + 1));
+    }
+
     /// Reads the cheatcode: under via-IR, `block.timestamp` may be re-read after a `vm.warp`.
     function _now() internal view returns (uint64) {
         return uint64(vm.getBlockTimestamp());

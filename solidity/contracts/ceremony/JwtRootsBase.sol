@@ -177,6 +177,8 @@ abstract contract JwtRootsBase is Initializable, UUPSUpgradeable, Ownable2StepUp
     bytes private constant CONTENT_LENGTH_NEEDLE = "\r\ncontent-length:";
     bytes private constant CONTENT_ENCODING_NEEDLE = "\r\ncontent-encoding:";
     bytes private constant KEYS_TOKEN = '"keys"';
+    bytes private constant KEY_OPS_TOKEN = '"key_ops"';
+    bytes private constant VERIFY_TOKEN = '"verify"';
     /// @dev 65537, the one public exponent the OIDC circuits verify
     ///      RS256 under.
     bytes private constant EXPECTED_EXPONENT = "AQAB";
@@ -598,8 +600,9 @@ abstract contract JwtRootsBase is Initializable, UUPSUpgradeable, Ownable2StepUp
     ///      whole body, or the document is not the one this reads. Objects are
     ///      flat -- a `{` inside one is refused, and an array may hold only
     ///      plain strings -- so each ends at its first `}` outside a string and the walk is one
-    ///      forward pass bounded by the body. A key whose `kty` is present and
-    ///      not `RSA` is skipped unread, but counts toward MAX_KEYS. Past
+    ///      forward pass bounded by the body. A key that is not an RS256
+    ///      signing key by `_mayVerifyRs256` is skipped unread, but counts
+    ///      toward MAX_KEYS. Past
     ///      MAX_KEYS the walk only counts, so the refusal names how many keys
     ///      the reading carries rather than the first one too many.
     function _readKeys(bytes memory body) private pure returns (string[] memory kids, bytes32[] memory moduli) {
@@ -634,8 +637,7 @@ abstract contract JwtRootsBase is Initializable, UUPSUpgradeable, Ownable2StepUp
             uint256 close = _objectEnd(body, at);
             bytes memory jwk = _slice(body, at, close + 1);
             at = close + 1;
-            (bool typed, bytes memory kty) = _optionalMember(jwk, "kty");
-            if (typed && keccak256(kty) != keccak256("RSA")) continue;
+            if (!_mayVerifyRs256(jwk)) continue;
             if (keys < MAX_KEYS) (kids[keys], moduli[keys]) = _readKey(jwk);
             ++keys;
         }
@@ -721,6 +723,36 @@ abstract contract JwtRootsBase is Initializable, UUPSUpgradeable, Ownable2StepUp
         bool found;
         (found, value) = _optionalMember(jwk, name);
         if (!found) revert MissingMember(name);
+    }
+
+    /// @dev Whether the JWK may verify an RS256 signature: each of `kty`,
+    ///      `use`, `alg` and `key_ops` is absent or allows it, so a key that
+    ///      leaves them out is read (Telegram's RSA key carries no `use`).
+    function _mayVerifyRs256(bytes memory jwk) private pure returns (bool) {
+        return _absentOr(jwk, "kty", "RSA") && _absentOr(jwk, "use", "sig") && _absentOr(jwk, "alg", "RS256")
+            && _absentOrVerifies(jwk);
+    }
+
+    /// @dev Whether the `key_ops` array is absent or lists `verify`. The
+    ///      array holds plain strings alone, as `_objectEnd` checked, so a
+    ///      `"verify"` inside it is one whole element.
+    function _absentOrVerifies(bytes memory jwk) private pure returns (bool) {
+        (uint256 count, uint256 at) = _find(jwk, KEY_OPS_TOKEN);
+        if (count == 0) return true;
+        if (count > 1) revert AmbiguousMember("key_ops");
+
+        at = _ws(jwk, at + KEY_OPS_TOKEN.length);
+        if (at >= jwk.length || jwk[at] != ":") revert MissingMember("key_ops");
+        at = _ws(jwk, at + 1);
+        if (at >= jwk.length || jwk[at] != "[") revert MissingMember("key_ops");
+        (uint256 verifies,) = _find(_slice(jwk, at, _arrayEnd(jwk, at)), VERIFY_TOKEN);
+        return verifies != 0;
+    }
+
+    /// @dev Whether the string member `name` is absent or reads `expected`.
+    function _absentOr(bytes memory jwk, string memory name, bytes memory expected) private pure returns (bool) {
+        (bool found, bytes memory value) = _optionalMember(jwk, name);
+        return !found || keccak256(value) == keccak256(expected);
     }
 
     /// @dev `_member`, or not found when the token is absent.

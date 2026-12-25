@@ -35,10 +35,21 @@ const contracts = [
   { file: 'IdentityRegistry.sol', name: 'IdentityRegistry', exportName: 'identityRegistryAbi' },
   { file: 'HandleResolver.sol', name: 'HandleResolver', exportName: 'handleResolverAbi' },
   { file: 'HandleEscrow.sol', name: 'HandleEscrow', exportName: 'handleEscrowAbi' },
+  // The escrow's events before they logged a source.
+  {
+    file: 'IHandleEscrowLegacyEvents.sol',
+    name: 'IHandleEscrowLegacyEvents',
+    exportName: 'handleEscrowLegacyEventsAbi',
+  },
   {
     file: 'ReferralSplitter.sol',
     name: 'ReferralSplitter',
     exportName: 'referralSplitterAbi',
+  },
+  {
+    file: 'ReferralSplitterV2.sol',
+    name: 'ReferralSplitterV2',
+    exportName: 'referralSplitterV2Abi',
   },
   { file: 'NotaryService.sol', name: 'NotaryService', exportName: 'notaryServiceAbi' },
   {

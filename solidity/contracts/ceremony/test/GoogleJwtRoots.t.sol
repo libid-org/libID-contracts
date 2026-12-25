@@ -914,7 +914,7 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
     /// escaped quote does not end one.
     function test_bracketsInsideStringsDoNotNest() public {
         bytes memory body = _body(
-            abi.encodePacked('{"kty":"RSA","use":"a\\"[","kid":"a[","n":"', _modulus("one"), '","e":"AQAB","x":"}{"}')
+            abi.encodePacked('{"kty":"RSA","x5t":"a\\"[","kid":"a[","n":"', _modulus("one"), '","e":"AQAB","x":"}{"}')
         );
         _rotate(_withBody(body));
         assertEq(_current().moduli, _one(_hash("one")));

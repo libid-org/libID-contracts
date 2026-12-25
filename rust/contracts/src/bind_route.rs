@@ -22,7 +22,10 @@ use crate::bindings::{
     },
     circuits::IHonkVerifierErrors::IHonkVerifierErrorsErrors,
     identity::IdentityRegistry::IdentityRegistryErrors,
-    referral::ReferralSplitter::ReferralSplitterErrors,
+    referral::{
+        ReferralSplitter::ReferralSplitterErrors,
+        ReferralSplitterV2::ReferralSplitterV2Errors,
+    },
 };
 
 /// A `bind` revert, decoded by the first error set on the route that
@@ -44,8 +47,10 @@ pub enum BindError {
     NotaryService(NotaryServiceErrors),
     /// `HonkVerifier`.
     HonkVerifier(IHonkVerifierErrorsErrors),
-    /// `ReferralSplitter`, the fee receiver of every `bindWithFeeCall` through it.
+    /// `ReferralSplitter` or `ReferralSplitterV2`, the fee receiver of every `bindWithFeeCall` through it: an error both declare decodes here.
     Referral(ReferralSplitterErrors),
+    /// `ReferralSplitterV2`, for an error `ReferralSplitter` does not declare, such as a discount's.
+    ReferralV2(ReferralSplitterV2Errors),
     /// A Solidity `Panic(uint256)`, with its code: a failed `assert`, an
     /// overflow, an index out of bounds, in any contract on the route.
     Panic(U256),
@@ -55,11 +60,11 @@ pub enum BindError {
 pub(crate) type Declares = fn([u8; 4]) -> bool;
 
 /// Revert data as one error set's error, if that set declares it; `None` for a
-/// set whose every error an earlier set on the route declares.
+/// set whose every error raised on a bind an earlier set on the route declares.
 pub(crate) type Decode = fn(&[u8]) -> Option<BindError>;
 
 /// The route's error sets, in the order `BindError::decode` tries them.
-pub(crate) const ROUTE: [(&str, Declares, Decode); 9] = [
+pub(crate) const ROUTE: [(&str, Declares, Decode); 10] = [
     (
         "IdentityRegistry",
         IdentityRegistryErrors::valid_selector,
@@ -105,6 +110,11 @@ pub(crate) const ROUTE: [(&str, Declares, Decode); 9] = [
         ReferralSplitterErrors::valid_selector,
         |d| ReferralSplitterErrors::abi_decode(d).ok().map(BindError::Referral),
     ),
+    (
+        "ReferralSplitterV2",
+        ReferralSplitterV2Errors::valid_selector,
+        |d| ReferralSplitterV2Errors::abi_decode(d).ok().map(BindError::ReferralV2),
+    ),
 ];
 
 impl BindError {
@@ -119,6 +129,7 @@ impl BindError {
             Self::NotaryService(e) => NotaryServiceErrors::signature_by_selector(e.selector()),
             Self::HonkVerifier(e) => IHonkVerifierErrorsErrors::signature_by_selector(e.selector()),
             Self::Referral(e) => ReferralSplitterErrors::signature_by_selector(e.selector()),
+            Self::ReferralV2(e) => ReferralSplitterV2Errors::signature_by_selector(e.selector()),
             Self::Panic(_) => Some(Panic::SIGNATURE),
         }
         .unwrap_or("unknown")
@@ -135,6 +146,7 @@ impl BindError {
             Self::NotaryService(e) => e.selector(),
             Self::HonkVerifier(e) => e.selector(),
             Self::Referral(e) => e.selector(),
+            Self::ReferralV2(e) => e.selector(),
             Self::Panic(_) => Panic::SELECTOR,
         }
     }

@@ -93,10 +93,10 @@ jobs:
         run: forge fmt --check
 
   # ---------------------------------------------------------------------------
-  # Gas: what verifying a claim costs, committed in solidity/snapshots/. This
-  # job remeasures under eden-testnet's rules (the `gas` profile in
-  # solidity/foundry.toml), writes the change against the base to the job
-  # summary, and fails when the committed numbers are stale.
+  # Gas: what verifying a claim and an escrow deposit cost, committed in
+  # solidity/snapshots/. This job remeasures under eden-testnet's rules (the
+  # `gas` profile in solidity/foundry.toml), writes the change against the base
+  # to the job summary, and fails when the committed numbers are stale.
   # ---------------------------------------------------------------------------
   gas:
     name: Gas
@@ -158,6 +158,9 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
         with:
           version: ${{ env.FOUNDRY_VERSION }}
+
+      - name: vendor-circuit-verifiers.sh release checks
+        run: ./scripts/vendor-circuit-verifiers-test.sh
 
       # The generators read the platform table the pinned release ships.
       - name: Vendor the circuits release
@@ -485,6 +488,10 @@ jobs:
 
       - name: publish-crates.sh decisions
         run: ./.github/workflows/scripts/publish-crates-test.sh
+
+      # deploy.yml passes its steps' output through this `redact`.
+      - name: redact.sh replacements
+        run: bash .github/workflows/scripts/redact-test.sh
 
   # ---------------------------------------------------------------------------
   # Release-only jobs from here down. A release is cut by publishing a GitHub

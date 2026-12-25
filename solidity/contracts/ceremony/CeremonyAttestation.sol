@@ -23,6 +23,10 @@ import {CeremonyFields} from "./CeremonyFields.sol";
 library CeremonyAttestation {
     /// @dev The authority, `createdAt`, and the two transcript lengths.
     uint256 internal constant HEADER_LEN = 48;
+    /// @dev A revealed range before its value: `start` and the value's length.
+    uint256 internal constant REVEALED_HEAD_LEN = 12;
+    /// @dev A commitment: `start`, `end` and the 32-byte commitment.
+    uint256 internal constant COMMITMENT_LEN = 40;
 
     struct RevealedRange {
         uint32 start;
@@ -611,15 +615,14 @@ library CeremonyAttestation {
         pure
         returns (DirectionBlock memory block_, uint256 next)
     {
-        // Counts are eight bytes, the encoder's `Vec` length.
-        uint256 count = _uint(data, at, 8);
+        uint256 count = _count(data, at, REVEALED_HEAD_LEN);
         at += 8;
         block_.revealed = new RevealedRange[](count);
         for (uint256 i = 0; i < count; ++i) {
             uint32 start = uint32(_uint(data, at, 4));
             // The encoding carries no `end`: it is `start` plus the value's length.
             uint256 len = _uint(data, at + 4, 8);
-            at += 12;
+            at += REVEALED_HEAD_LEN;
             if (at + len > data.length) revert Truncated();
             if (start + len > type(uint32).max) revert Truncated();
             // Casting to uint32 is safe: the line above refuses a sum past
@@ -629,7 +632,7 @@ library CeremonyAttestation {
             at += len;
         }
 
-        count = _uint(data, at, 8);
+        count = _count(data, at, COMMITMENT_LEN);
         at += 8;
         block_.commitments = new RangeCommitment[](count);
         for (uint256 i = 0; i < count; ++i) {
@@ -638,9 +641,18 @@ library CeremonyAttestation {
                 end: uint32(_uint(data, at + 4, 4)),
                 commitment: _bytes32(data, at + 8)
             });
-            at += 40;
+            at += COMMITMENT_LEN;
         }
         next = at;
+    }
+
+    /// @dev The eight-byte count at `at`, the encoder's `Vec` length, of
+    ///      entries at least `entryLen` bytes each. A count the bytes after it
+    ///      cannot hold is `Truncated` before any entry is allocated.
+    function _count(bytes calldata data, uint256 at, uint256 entryLen) private pure returns (uint256 count) {
+        count = _uint(data, at, 8);
+        // `_uint` refused `at + 8 > data.length`, so the subtraction holds.
+        if (count > (data.length - at - 8) / entryLen) revert Truncated();
     }
 
     function _bytes32(bytes calldata data, uint256 at) private pure returns (bytes32 out) {
@@ -651,8 +663,10 @@ library CeremonyAttestation {
     /// @dev Big-endian read of `width` bytes, `width <= 32`.
     function _uint(bytes calldata data, uint256 at, uint256 width) private pure returns (uint256 out) {
         if (at + width > data.length) revert Truncated();
-        for (uint256 i = 0; i < width; ++i) {
-            out = (out << 8) | uint8(data[at + i]);
+        // One word from `at`; the shift drops the bytes past `width`, which
+        // may lie past `data` in the calldata.
+        assembly ("memory-safe") {
+            out := shr(sub(256, mul(8, width)), calldataload(add(data.offset, at)))
         }
     }
 

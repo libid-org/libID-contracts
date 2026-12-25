@@ -4,7 +4,7 @@ Smart contracts for libID, laid out per chain. `solidity/` is a self-contained
 Foundry project holding the EVM contracts: the ceremony verification path
 (Notary Service, Proof Verifier, Platform Verifiers, and the Google JWT root
 list the Google verifier reads), the identity registry, the handle escrow, the
-referral splitter, the ENS resolver and the deterministic deployment factory.
+referral splitters, the ENS resolver and the deterministic deployment factory.
 `rust/` and `ts/` hold the bindings and the off-chain identity helpers.
 
 ## Layout
@@ -21,8 +21,9 @@ solidity/            # Foundry project root
     handles/         # HandleNode: the A-Z fold and the node hash
     identity/        # IdentityRegistry
     escrow/          # HandleEscrow: value sent to a handle before it is proved
-    referral/        # ReferralSplitter: the bind fee it sets, split between
-                     # a referrer's handle and the treasury
+    referral/        # ReferralSplitter and the upgradeable ReferralSplitterV2:
+                     # the bind fee each sets, split between a referrer's
+                     # handle and the treasury
     ens/             # HandleResolver
     factory/         # LibidFactory: deterministic CREATE3 deployment
     WTIA9.sol        # wrapped TIA
@@ -94,8 +95,11 @@ and ships the Solidity, with the platform table, in its release tarballs.
 and the crate embeds them, so no consumer runs `bb`.
 
 `solidity/contracts/circuits/circuits.json` is the pin: the release version
-and each tarball's sha256, checked against every download. To move it, write
-the new release's version and tarball digests into `circuits.json`, then:
+and each tarball's sha256, checked against every download. The release's tag
+must name the commit in its manifest, and that commit must be on
+libID-circuits' `main`. The pin moves only to a release whose run is green.
+To move it, write the new release's version and tarball digests into
+`circuits.json`, then:
 
 ```sh
 scripts/vendor-circuit-verifiers.sh   # rewrite the verifiers from the pin
@@ -134,9 +138,10 @@ proxy onto it:
 - The `x`, `github` and `google` ceremonies are at ceremony version 1 with
   node-carrying payloads, so a client built for another payload shape is
   refused at decode.
-- `HandleEscrow` is deployed against this registry, never upgraded or
-  re-pointed: its deposits are keyed by handle node, and `initialize` reverts
-  unless the registry's `nodeKeyed()` returns true.
+- `HandleEscrow` is deployed against this registry, never upgraded from an
+  escrow keyed otherwise nor re-pointed: its deposits are keyed by handle node,
+  and `initialize` reverts unless the registry's `nodeKeyed()` returns true.
+  A storage-compatible upgrade of this escrow is unaffected.
 
 ## Releasing
 
