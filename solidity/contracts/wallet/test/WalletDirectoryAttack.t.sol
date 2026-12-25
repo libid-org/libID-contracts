@@ -241,6 +241,35 @@ contract WalletDirectoryAttackTest is WalletSuite {
         }
     }
 
+    /// The accepted risk: the contract in the entry clears it just before Alice's release, which raises no time, so an
+    /// older link enters once more. Her login at her own wallet, once the entry is empty, ends it.
+    function test_aDodgedReleaseLetsAnOlderLinkInUntilHerNextLogin() public {
+        Stranger s = new Stranger(Stranger.Answer.Nothing, "");
+        s.spend(registry, LINK, X, _bare(ALICE, LINK, address(s), address(s)), address(s));
+        bytes memory held = _bare(ALICE, LINK, address(s), address(s));
+        bytes memory last = _bare(ALICE, LINK, address(s), address(s));
+        for (uint256 i; i < 2; ++i) {
+            bytes memory release = _bare(ALICE, RELEASE, address(s), relayer);
+            vm.prank(address(s));
+            registry.forget(_identity(X, ALICE));
+            vm.prank(relayer);
+            vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.ReleaseRefused.selector, address(0)));
+            registry.release(X, V1, release);
+            if (i == 0) s.spend(registry, LINK, X, held, address(s));
+        }
+        address w = factory.createWallet(X, ALICE, 0);
+        assertTrue(_open(w, X, ALICE, ALICE_PK), "her login was refused");
+        vm.prank(address(s));
+        registry.forget(_identity(X, ALICE));
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.IdentityElsewhere.selector, w));
+        s.spend(registry, LINK, X, last, address(s));
+        // Nor once her entry is empty again.
+        vm.prank(w);
+        registry.forget(_identity(X, ALICE));
+        vm.expectPartialRevert(IWalletRegistry.StaleProof.selector);
+        s.spend(registry, LINK, X, last, address(s));
+    }
+
     /// The accepted risk: Alice releases herself from an account that still links her. Her session there works, a
     /// removal there is refused, and a new link there gives it back.
     function test_aReleaseFromALiveAccountLeavesItsSessions() public {

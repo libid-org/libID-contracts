@@ -573,8 +573,8 @@ An entry changes in these ways only:
 - The entry keeps the time of the last login or link that changed it, or
   removal by login. A link that enters a wallet, and every login and removal,
   must be newer (`StaleProof`). So a link or login made before a removal and
-  not used by then does nothing after it. `unlink` carries no login and keeps
-  the time.
+  not used by then does nothing after it, unless the removal was
+  [dodged](#accepted-risks). `unlink` carries no login and keeps the time.
 - A login at the entry leaves the time, so logins on two devices land in
   either order. An identity's very first login sets it: when two devices send
   one at once and the newer lands first, the older is refused, and that
@@ -649,6 +649,9 @@ wallet can send it.
 - The entry binds an id nobody holds, or one the wallet already holds. It
   never moves an id from another address (`IdentityHeld`). To move one, log in
   with a `bind-identity` entry that names the new address.
+- A login that moves a person to a new wallet carries `bind-identity`, never
+  `bind-wallet`. Until it lands, `walletFor` is still the old wallet, which
+  could copy the proof and take the handle and its escrow.
 - The proof must name the registry `IdentityRegistry` is set to
   (`WrongWalletRegistry`). Before `setWalletRegistry` no such proof binds.
 - A list carries one bind entry, under either domain, not both
@@ -917,6 +920,11 @@ that signs from the next second, or the batch whose head sends the login.
 - **A phished link to a contract.** A link gives an unlinked identity to any
   contract it names. The owner's next login is refused until they `release`
   the identity, or remove it by login at a factory wallet.
+- **A dodged removal.** The contract or wallet in the entry can clear it just
+  before the person's `release` or removal lands. That call then reverts and
+  raises no time, so an older phished link held back can enter once more. The
+  person's next login at their own wallet, while the entry is empty, ends it.
+  If the link entered first, they remove it again.
 - **Releasing an identity from a live EIP-7702 account.** The registry cannot
   tell such an account from a contract that is no wallet, and a hostile one
   would lie if asked. So a person can release their identity from an account
