@@ -84,8 +84,11 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
             if (!enters) revert IdentityElsewhere(wallet);
             _enter(identity, msg.sender, claimed.metadataObservedAt);
         } else if (domain == REMOVE_SESSIONS_DOMAIN) {
-            // No link or removal older than this one follows it.
+            // No link, login or removal older than this one follows it.
             _order(identity, claimed.metadataObservedAt);
+        } else if (domain == ADD_SESSION_DOMAIN) {
+            // Leaves the entry's time, so logins on two devices land in either order.
+            _requireNewer(_s().entries[identity], claimed.metadataObservedAt);
         }
         return Checked({identity: identity, key: key, app: claimed.clientIdentifier});
     }
@@ -184,8 +187,12 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
     /// The identity's entry, `observedAt` its time from now on; refused unless later than the one it had.
     function _order(bytes32 identity, uint64 observedAt) private returns (Entry storage entry) {
         entry = _s().entries[identity];
-        if (observedAt <= entry.observedAt) revert StaleProof(observedAt, entry.observedAt);
+        _requireNewer(entry, observedAt);
         entry.observedAt = observedAt;
+    }
+
+    function _requireNewer(Entry storage entry, uint64 observedAt) private view {
+        if (observedAt <= entry.observedAt) revert StaleProof(observedAt, entry.observedAt);
     }
 
     /// `wallet`, or the identity's own factory wallet at salt 0 when it is zero.

@@ -89,8 +89,8 @@ interface IWalletRegistry is IOperationLists {
     /// as `submitter`, and the value must be `quoteFor(platformId, verifierVersion, payload)`.
     /// An add-session whose data has a key and zero for both addresses names `walletFor` as both.
     /// The caller must be the identity's entry. A link enters it when there is none; an add-session enters the
-    /// identity's own factory wallet when there is none or the entry is another of them. A link or login that enters
-    /// the caller, and every removal, is newer than the last login that did either.
+    /// identity's own factory wallet when there is none or the entry is another of them. A link that enters the caller,
+    /// and every add-session and removal, is newer than the last login that entered a wallet or removed sessions.
     function check(
         bytes32 domain,
         bytes32 platformId,

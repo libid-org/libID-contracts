@@ -565,10 +565,16 @@ An entry changes in these ways only:
 | `unlink` | | cleared | |
 
 - A refusal is `IdentityElsewhere(entry)`.
-- A login or link that changes the entry, and every removal by login, must be
-  newer than the last one that did (`StaleProof`). So a login made before a
-  removal and not used by then cannot link the identity again. `unlink`
-  carries no login and keeps the time of the last one.
+- The entry keeps the time of the last login or link that changed it, or
+  removal by login. A link that enters a wallet, and every login and removal,
+  must be newer (`StaleProof`). So a link or login made before a removal and
+  not used by then does nothing after it. `unlink` carries no login and keeps
+  the time.
+- A login at the entry leaves the time, so logins on two devices land in
+  either order. An identity's very first login sets it: when two devices send
+  one at once and the newer lands first, the older is refused, and that
+  device logs in again.
+- Link an identity before you ask for its login: the login must be the newer.
 - To move an identity to another wallet, unlink it, then link it there with a
   fresh login. A genesis identity moves only between its own factory wallets.
 - `WalletEntered(identity, wallet)` reports each change. A wallet emits

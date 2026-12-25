@@ -427,17 +427,6 @@ contract WalletLoginsTest is WalletSuite {
         }
     }
 
-    /// The head ends at a link, so the new identity's login keeps the next-second rule.
-    function test_aLinkThenItsLoginCannotSignTheBatch() public {
-        address w = _wallet(1, 1);
-        Execution memory link = _linkWith(w, GITHUB, _linkPayload(w, GITHUB, DAVE, ""));
-        bytes memory calls = _three(link, _loginX(w, GITHUB, DAVE, NEW_PK, _admin()), _hitX());
-        _refusesBy(w, calls, _pks(NEW_PK), NOT_SIGNED);
-        assertFalse(IWebWallet(w).isLinked(_identity(GITHUB, DAVE)), "the link stayed");
-        assertEq(IWebWallet(w).sessionOf(_key(NEW_PK)).identity, bytes32(0), "the session stayed");
-        _runsBy(w, calls, _pks(ALICE_PK));
-    }
-
     function test_aLoginAtTheHeadReadsTheAppList() public {
         address w = _wallet(1, 1);
         _setApps(w, _apps("client"));

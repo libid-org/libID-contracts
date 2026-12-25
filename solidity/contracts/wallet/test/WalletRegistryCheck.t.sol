@@ -130,6 +130,7 @@ contract WalletRegistryCheckTest is WalletBase {
         proofVerifier.setVerifier(X, 2, IPlatformVerifier(address(paid)));
         assertEq(registry.quote(X, 2), 5, "quote");
         paid.setNodes(ALICE, keccak256("h"));
+        paid.setObservedAt(xStub.observedAt() + 1);
         bytes memory fee = abi.encode(
             StubPlatformVerifier.StubPayload({
                 ceremonyVersion: 1, operationDomain: ADD, authorizationNonce: keccak256("paid"), transactionData: good
@@ -158,6 +159,7 @@ contract WalletRegistryCheckTest is WalletBase {
         vm.prank(owner);
         proofVerifier.setVerifier(X, 2, IPlatformVerifier(address(paid)));
         paid.setNodes(ALICE, keccak256("h"));
+        paid.setObservedAt(xStub.observedAt() + 1);
         bytes memory payload = abi.encode(
             StubPlatformVerifier.StubPayload({
                 ceremonyVersion: 1,

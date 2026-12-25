@@ -204,6 +204,43 @@ contract WalletDirectoryAttackTest is WalletSuite {
         assertEq(registry.walletFor(GOOGLE, CAROL), w, "it cleared the entry");
     }
 
+    /// The head of a batch ends at a link, so the new identity's login keeps the next-second rule there.
+    function test_aLinkThenItsLoginCannotSignTheBatch() public {
+        address w = factory.createWallet(X, ALICE, 0);
+        assertTrue(_open(w, X, ALICE, ALICE_PK), "control: open");
+        vm.warp(_now() + 1);
+        bytes memory login = _proof(CAROL, ADD, _txData(w, _key(NEW_PK), _ph(_admin())), clock + 2);
+        Execution[] memory x = new Execution[](3);
+        x[0] = _linkWith(w, GOOGLE, _bare(CAROL, LINK, w, w));
+        x[1] = _x(w, 0, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (GOOGLE, V1, login, _admin())));
+        x[2] = _hitX();
+        _refusesBy(w, abi.encode(x), _pks(NEW_PK), IWebWallet.ExecutionNotSigned.selector);
+        assertFalse(IWebWallet(w).isLinked(_identity(GOOGLE, CAROL)), "the link stayed");
+        _runsBy(w, abi.encode(x), _pks(ALICE_PK));
+    }
+
+    /// A phished admin login older than Alice's removal adds no session after it. Two logins newer than the removal
+    /// both land, the newer one first.
+    function test_rule_anOlderLoginDoesNotFollowANewerRemoval() public {
+        address w = factory.createWallet(X, ALICE, 0);
+        assertTrue(_open(w, X, ALICE, ALICE_PK), "control: open");
+        bytes memory phished = _proof(ALICE, ADD, _txData(w, mallory, _key(MALLORY_PK), _ph(_admin())), ++clock);
+        assertTrue(_tryRemove(w, relayer, X, _bare(ALICE, REMOVE, w, relayer)), "control: the removal");
+        uint64 removed = clock;
+        vm.prank(mallory);
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, removed - 1, removed));
+        IWebWallet(w).addSessionByLogin(X, V1, phished, _admin());
+
+        uint256[2] memory pks = [ALICE2_PK, NEW_PK];
+        for (uint64 i; i < 2; ++i) {
+            bytes memory data = _txData(w, relayer, _key(pks[i]), _ph(_admin()));
+            bytes memory login = _proof(ALICE, ADD, data, removed + 2 - i);
+            vm.prank(relayer);
+            IWebWallet(w).addSessionByLogin(X, V1, login, _admin());
+            assertTrue(IWebWallet(w).sessionOf(_key(pks[i])).admin, "a newer login did not land");
+        }
+    }
+
     /// The accepted risk: Alice releases herself from an account that still links her. Her session there works, a
     /// removal there is refused, and a new link there gives it back.
     function test_aReleaseFromALiveAccountLeavesItsSessions() public {
