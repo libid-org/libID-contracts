@@ -104,8 +104,10 @@ impl WalletGas {
     /// beyond call `i`'s signed `callGas[i]` before it. A transaction gives
     /// call `i` its floor when its gas is at least
     /// `before × (64/63)^(d−1) + (callGas[i] + call_overhead) × (64/63)^d`:
-    /// `before` the gas of a run of the calls before `i`, `d` the frames to the
-    /// wallet's check, 2 for `execute`, 4 for `createAndExecute`.
+    /// `before` the gas of a run of the whole batch up to call `i`'s check, where a
+    /// `callGas[i]` out of reach stops it, `d` the frames to the wallet's check, 2
+    /// for `execute`, 4 for `createAndExecute`. A run of the calls before `i` alone
+    /// leaves out what the other calls' bytes cost.
     pub fn call_overhead(&self) -> u64 {
         self.call_overhead
     }

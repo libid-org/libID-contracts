@@ -177,8 +177,14 @@ contract WalletRealProofTest is WalletBase {
             assertTrue(ok || unsigned, "a prefix did not run");
             if (k > 0) floors[k - 1] = ((used - last) * 5 + 3) / 4;
             if (k > 0 && floors[k - 1] > dearest) dearest = floors[k - 1];
-            if (k < x.length) before[k] = used;
             last = used;
+            if (k == x.length) break;
+            // The whole batch, stopped at call `k`'s check by a floor out of reach.
+            uint256[] memory stop = new uint256[](x.length);
+            stop[k] = 1 << 40;
+            data = _signedAt(w, 1, _pks(ALICE_PK), abi.encode(x), false, stop);
+            (, before[k], returned) = _tryOnboarding(data, 30e6);
+            assertEq(bytes4(returned), IWebWallet.InsufficientCallGas.selector, "did not stop at the call");
         }
         uint256 each = _leastGas(_signedAt(w, 1, _pks(ALICE_PK), abi.encode(x), false, floors), last / 2);
         uint256 bound;
