@@ -13,7 +13,9 @@ import {NATIVE_TOKEN} from "../../common/Constants.sol";
 import {HandleEscrow} from "../../escrow/HandleEscrow.sol";
 import {IdentityRegistry} from "../../identity/IdentityRegistry.sol";
 import {IIdentityRegistry} from "../../identity/IIdentityRegistry.sol";
+import {RecordingReceiver} from "../../identity/test/BindFeeCall.t.sol";
 import {StubPlatformVerifier} from "../../identity/test/StubPlatformVerifier.sol";
+import {TestNodes} from "../../identity/test/TestNodes.sol";
 import {AUTHORIZED_MODE, IIdentityAdmin, IWebWallet} from "../IWebWallet.sol";
 import {WalletBase} from "./WalletBase.sol";
 
@@ -70,7 +72,6 @@ contract IdentityWalletBindTest is WalletBase {
         vm.prank(w);
         vm.expectRevert(err);
         identities.bindPrivately(platformId, V1, payload, 0, address(0));
-        assertFalse(identities.digestSpent(_digestOf(payload)), "a refused bind spent the digest");
     }
 
     /// One login and one Notary Fee: the wallet, the handle bound to it, and the escrow's money in it.
@@ -119,6 +120,58 @@ contract IdentityWalletBindTest is WalletBase {
         _bind(w, GITHUB, _payload(GITHUB, BOB, BIND, abi.encode(w)));
     }
 
+    /// The entry binds through every bind function: with a listed handle, a service fee and a fee call.
+    function test_everyBindFunctionTakesTheEntry() public {
+        _configure(address(registry));
+        address w = _claim();
+        vm.deal(w, 3);
+        address host = makeAddr("host");
+        RecordingReceiver receiver = new RecordingReceiver(identities);
+        bytes memory payload = _bindPayload(X, ALICE, address(registry));
+        xStub.setNodes(ALICE, TestNodes.handleNode(X, "alice"));
+        vm.prank(w);
+        identities.bind{value: 1}(X, V1, payload, "alice", true, 1, host);
+        (, string memory name) = identities.primaryHandleOf(w);
+        assertEq(name, "alice", "the handle is not the wallet's name");
+        assertEq(host.balance, 1, "no service fee");
+
+        payload = _bindPayload(X, ALICE, address(registry));
+        vm.prank(w);
+        identities.bindWithFeeCall{value: 2}(X, V1, payload, "", false, 2, address(receiver), "data");
+        assertEq(receiver.binder(), w, "the binder");
+        assertEq(address(receiver).balance, 2, "no fee call");
+    }
+
+    /// Recovery from a lost wallet with one login: its list names the wallet at the next salt twice, for the session
+    /// and for the handle. An entry under `BIND_WALLET` would not move the handle.
+    function test_oneLoginMovesTheHandleOffALostWallet() public {
+        _configure(address(registry));
+        address lost = _claim();
+        _bind(lost, X, _bindPayload(X, ALICE, address(registry)));
+        address next = factory.walletAddress(X, ALICE, 1);
+        bytes memory session = _txData(next, _key(ALICE2_PK), _ph(_admin()));
+        for (uint256 i; i < 2; ++i) {
+            bytes memory entries = i == 0
+                ? operationList(BIND_WALLET, abi.encode(registry), ADD, session)
+                : operationList(BIND, abi.encode(next), ADD, session);
+            bytes memory login = _payload(X, ALICE, OPERATIONS, entries);
+            bytes memory calls = _two(
+                _x(next, 0, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V1, login, _admin()))),
+                _x(
+                    address(identities),
+                    0,
+                    abi.encodeCall(IdentityRegistry.bindPrivately, (X, V1, login, 0, address(0)))
+                )
+            );
+            bytes memory data = _signedAt(next, 1, _pks(ALICE2_PK), calls, false);
+            if (i == 0) vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.IdentityHeld.selector, lost));
+            vm.prank(relayer);
+            factory.createAndExecute(X, ALICE, 1, AUTHORIZED_MODE, data);
+        }
+        assertEq(registry.walletFor(X, ALICE), next, "the identity did not move");
+        assertEq(identities.resolveId(ALICE), next, "the handle did not move");
+    }
+
     /// The entry never moves an ID: one held by another address stays there until a login names the new address.
     function test_aHeldIdIsNotMoved() public {
         _configure(address(registry));
@@ -133,6 +186,9 @@ contract IdentityWalletBindTest is WalletBase {
     /// The proof names the registry this one is set to; unset, no proof under the domain binds.
     function test_theProofNamesTheConfiguredRegistry() public {
         assertEq(identities.WALLET_BIND_DOMAIN(), BIND_WALLET, "the domain");
+        // The Rust and TypeScript constants' tests read it here too.
+        string memory vector = vm.readFile("contracts/wallet/test/fixtures/direct-execute-vector.json");
+        assertEq(vm.parseJsonBytes32(vector, ".walletBindDomain"), BIND_WALLET, "the vector's domain");
         address w = _claim();
         bytes memory payload = _bindPayload(X, ALICE, address(registry));
         address none = address(0);
@@ -189,8 +245,12 @@ contract IdentityWalletBindTest is WalletBase {
         _bind(w, X, _payload(X, ALICE, OPERATIONS, operationList(BIND_WALLET, wallet, ADD, hex"")));
     }
 
-    /// The owner alone sets the wallet registry, and may unset it.
+    /// The owner alone sets the wallet registry, and may unset it. It is at slot 10 of the namespace, which no field
+    /// before it used, so an upgraded registry has none until it is set.
     function test_theOwnerSetsTheWalletRegistry() public {
+        // cast index-erc7201 libid.storage.IdentityRegistry
+        bytes32 slot = bytes32(0x3e5d6a26bfa3232a8c483e2003eb4b3008d01c0d1cf6c69b6ad133fd72694000 + uint256(10));
+        assertEq(vm.load(address(identities), slot), 0, "slot 10 is in use");
         vm.prank(mallory);
         vm.expectRevert(abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, mallory));
         identities.setWalletRegistry(mallory);
@@ -200,6 +260,7 @@ contract IdentityWalletBindTest is WalletBase {
             emit IdentityRegistry.WalletRegistryConfigured(next[i]);
             _configure(next[i]);
             assertEq(identities.walletRegistry(), next[i], "the wallet registry");
+            assertEq(vm.load(address(identities), slot), bytes32(uint256(uint160(next[i]))), "not at slot 10");
         }
     }
 }

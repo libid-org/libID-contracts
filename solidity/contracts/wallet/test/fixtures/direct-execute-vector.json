@@ -31,6 +31,7 @@
   "addSessionDomain": "0xadc0929729a450db24efd5992bbc0f04693c7d8e9d706da31c8cca0a429d1d59",
   "removeSessionsDomain": "0x7cabdd831000d819c7b2ae4f79b4d6b566aa21992764e735f944b1459cb43c1b",
   "releaseIdentityDomain": "0x3d75475ea1de00ebfe0f2cea521a20e22a7c789c468d40ea495d2eef5ad5b161",
+  "walletBindDomain": "0x9d9d9a9d80111c2012adacfe41c36b343047224ce9be0f5bbe63572590a6280f",
   "submitter": "0x0000000000000000000000000000000000005678",
   "policy": {
     "validAfter": 10,

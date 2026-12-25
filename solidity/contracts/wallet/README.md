@@ -642,7 +642,8 @@ wallet can send it.
 An app reads `idBinding(idNode)` and `walletRegistry()` after the login. When
 the id is held elsewhere, or the chain has no wallet registry set, it leaves
 the bind and the escrow claim out of the batch. Otherwise the whole batch
-reverts.
+reverts. None is set when `walletRegistry()` is zero, or reverts: an
+`IdentityRegistry` that was not upgraded has no such function.
 
 ### App lists
 
@@ -721,7 +722,9 @@ proof of the genesis identity can give it its first session. The client:
    `removeSessionsByLogin` and an empty key, links it at the new one with a
    second login, and sets the app lists and the threshold;
 4. binds each handle again with a fresh login: a bind gives the handle to the
-   newest proof's holder, and `HandleEscrow` pays only the current one.
+   newest proof's holder, and `HandleEscrow` pays only the current one. The
+   login of step 2 moves the genesis handle too when its list has a
+   `bind-identity` entry that names the new wallet.
 
 The old wallet then takes no link, no removal and no login of the genesis
 identity, except a newer login that names it: that moves the entry back. Its
@@ -830,9 +833,9 @@ A wallet trusts the parties below, with no timelock.
   its own `bump`, after its root delay.
 - **The registry's owner** must be the factory's owner, a requirement on
   the deployment (see [Deployment](#deployment)). That owner can upgrade
-  `WalletRegistry`, set its Proof Verifier, and set its factory once. An upgraded
-  registry can return any `Checked`, so it can add admin sessions to any
-  wallet that has a session, on every linked identity, with no delay, and
+  `WalletRegistry`, set its Proof Verifier, and set its factory once. An
+  upgraded registry can return any `Checked`, so it can add admin sessions to
+  any wallet that has a session, on every linked identity, with no delay, and
   give a factory wallet that never had one its first admin session, with what
   waits at its address.
 - **The Proof Verifier's owner** already has that power. `WalletRegistry`
@@ -840,6 +843,11 @@ A wallet trusts the parties below, with no timelock.
   and upgrade it, and so route a platform to a verifier that accepts any
   proof. Each Platform Verifier's owner can upgrade it or change its trust
   roots (`setTrustRoots`, and `setJwtRoots` for OIDC platforms).
+- **The owners of `WalletRegistry` and `WalletFactory`** also decide where a
+  `bind-wallet` login lands, since `IdentityRegistry` asks `walletFor`. They
+  can give a handle nobody holds, and what waits in its escrow, to another
+  address, never a handle that is held. `IdentityRegistry`'s owner chooses
+  which registry it asks. Give all three the same owner: nothing checks it.
 - **The notary is the trust root.** A notary signature makes a login proof
   valid on every platform: X and GitHub proofs carry notarized sessions, and
   the Google and Telegram keys come from notarized readings.
@@ -867,6 +875,13 @@ that signs from the next second, or the batch whose head sends the login.
   the current wallet do not apply. The current wallet keeps its sessions and
   funds. A newer login that names it moves the entry back, and a handle bound
   to it stays bound.
+- **A `bind-wallet` login after a phished link.** The entry gives the handle
+  to the wallet `walletFor` names. If the identity was linked to a stranger's
+  wallet by a phished login, a later login with this entry gives that wallet
+  the handle and what waits in its escrow. No contract can tell, since the
+  stranger's may be a genuine factory wallet. After the login an app goes on
+  only if `walletFor` is the identity's own factory wallet at salt 0, or a
+  wallet the person recognises.
 - **A `bind-wallet` proof on another chain.** The entry names no chain, so
   until the proof expires it also works on another chain with the registry at
   the same address. There the handle goes to the wallet that chain's entry

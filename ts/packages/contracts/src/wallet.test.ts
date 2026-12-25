@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { type Address, type Hex, keccak256, toHex, zeroHash } from 'viem'
 import { describe, expect, it } from 'vitest'
 
+import { WALLET_BIND_DOMAIN } from './operations.js'
 import {
   ADD_SESSION_DOMAIN,
   AUTHORIZED_MODE,
@@ -56,6 +57,7 @@ interface Vector {
   addSessionDomain: Hex
   removeSessionsDomain: Hex
   releaseIdentityDomain: Hex
+  walletBindDomain: Hex
   submitter: Address
   policy: {
     validAfter: number
@@ -145,6 +147,7 @@ describe('the client helpers', () => {
       [ADD_SESSION_DOMAIN, 'libid.webwallet.add-session', v.addSessionDomain],
       [REMOVE_SESSIONS_DOMAIN, 'libid.webwallet.remove-sessions', v.removeSessionsDomain],
       [RELEASE_IDENTITY_DOMAIN, 'libid.webwallet.release-identity', v.releaseIdentityDomain],
+      [WALLET_BIND_DOMAIN, 'libid.bind-wallet', v.walletBindDomain],
     ] as const) {
       expect(constant).toBe(keccak256(toHex(name)))
       expect(constant).toBe(expected)

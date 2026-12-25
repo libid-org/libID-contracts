@@ -474,6 +474,7 @@ mod tests {
     use serde::Deserialize;
 
     use super::*;
+    use crate::operation_list::WALLET_BIND_DOMAIN;
 
     /// The vector's policy, whose hashes and transaction data it carries.
     #[derive(Deserialize)]
@@ -584,6 +585,7 @@ mod tests {
         add_session_domain: B256,
         remove_sessions_domain: B256,
         release_identity_domain: B256,
+        wallet_bind_domain: B256,
         submitter: Address,
         policy: VectorPolicy,
         rules_hash: B256,
@@ -680,6 +682,11 @@ mod tests {
                 RELEASE_IDENTITY_DOMAIN,
                 "libid.webwallet.release-identity",
                 v.release_identity_domain,
+            ),
+            (
+                WALLET_BIND_DOMAIN,
+                "libid.bind-wallet",
+                v.wallet_bind_domain,
             ),
         ] {
             assert_eq!(constant, keccak256(name), "{name}");
