@@ -31,59 +31,51 @@ use crate::{
     factory::CREATE2_DEPLOYER,
 };
 
-/// Send a contract call with automatic retry on "nonce too low" errors.
+/// Send a contract call once, at the sender's nonce on the chain.
 ///
-/// Alloy's nonce manager can get stale when earlier calls fail at dry-run
-/// (e.g. a call reverting "already applied"). On each attempt the real nonce
-/// is fetched from the chain and set explicitly, bypassing the cached nonce
-/// manager entirely.
+/// The nonce is read before the send and set explicitly, since a nonce
+/// manager's cached one is stale once an earlier call failed before its send.
+/// Any failed send is an error, `nonce too low` too: the chain may have taken
+/// a transaction whose answer was lost, so what landed is read from the chain
+/// by the next run. Behind a load-balanced endpoint, build the client with
+/// [`Landed`](crate::landed::Landed): without it a backend one block behind
+/// can answer a nonce already used, and the send is refused.
 ///
 /// Usage:
-/// `send_with_nonce_retry!(contract.doSomething(args), "label", provider, sender)?;`
+/// `send_once!(contract.doSomething(args), "label", provider, sender)?;`
 #[macro_export]
-macro_rules! send_with_nonce_retry {
-    ($call_expr:expr, $label:expr, $provider:expr, $sender:expr) => {{
-        const MAX_RETRIES: u32 = 3;
-        let mut result: $crate::Result<alloy::rpc::types::TransactionReceipt> =
-            Err($crate::Error::Rpc {
-                detail: "unreachable".into(),
-            });
-        for attempt in 0..MAX_RETRIES {
-            let nonce =
-                alloy::providers::Provider::get_transaction_count($provider, $sender)
+macro_rules! send_once {
+    ($call_expr:expr, $label:expr, $provider:expr, $sender:expr) => {
+        match alloy::providers::Provider::get_transaction_count($provider, $sender).await
+        {
+            Err(e) => Err($crate::Error::Rpc {
+                detail: format!("{} failed to fetch nonce: {e}", $label),
+            }),
+            Ok(nonce) => match ($call_expr).nonce(nonce).send().await {
+                Err(e) => Err($crate::Error::Rpc {
+                    detail: format!("{} send failed: {e}", $label),
+                }),
+                Ok(pending) => pending
+                    .get_receipt()
                     .await
                     .map_err(|e| $crate::Error::Rpc {
-                        detail: format!("{} failed to fetch nonce: {e}", $label),
-                    })?;
-            match ($call_expr).nonce(nonce).send().await {
-                Ok(pending) => {
-                    result = pending
-                        .get_receipt()
-                        .await
-                        .map_err(|e| $crate::Error::Rpc {
-                            detail: format!("{} confirmation failed: {e}", $label),
-                        })
-                        .and_then(|receipt| {
-                            $crate::deploy::Mined::succeeded(receipt, &$label)
-                        });
-                    break;
-                }
-                Err(e) => {
-                    let msg = e.to_string();
-                    let next_attempt = attempt.saturating_add(1);
-                    if msg.contains("nonce too low") && next_attempt < MAX_RETRIES {
-                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-                        continue;
-                    }
-                    result = Err($crate::Error::Rpc {
-                        detail: format!("{} send failed: {e}", $label),
-                    });
-                    break;
-                }
-            }
+                        detail: format!("{} confirmation failed: {e}", $label),
+                    })
+                    .and_then(|receipt| {
+                        $crate::deploy::Mined::succeeded(receipt, &$label)
+                    }),
+            },
         }
-        result
-    }};
+    };
+}
+
+/// [`send_once!`](crate::send_once) under its former name.
+#[deprecated(note = "it sends once and retries nothing: use `send_once!`")]
+#[macro_export]
+macro_rules! send_with_nonce_retry {
+    ($call_expr:expr, $label:expr, $provider:expr, $sender:expr) => {
+        $crate::send_once!($call_expr, $label, $provider, $sender)
+    };
 }
 
 /// The EIP-1967 implementation slot, one less than
@@ -284,7 +276,7 @@ pub async fn upgrade_uups<P: Provider>(
     let proxied = IUUPSUpgradeable::new(proxy, provider);
     let label = format!("{contract}.upgradeToAndCall");
     let receipt = match sender {
-        Some(addr) => crate::send_with_nonce_retry!(
+        Some(addr) => crate::send_once!(
             proxied.upgradeToAndCall(new_impl, data.clone()),
             label,
             provider,

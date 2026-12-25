@@ -95,8 +95,11 @@ and ships the Solidity, with the platform table, in its release tarballs.
 and the crate embeds them, so no consumer runs `bb`.
 
 `solidity/contracts/circuits/circuits.json` is the pin: the release version
-and each tarball's sha256, checked against every download. To move it, write
-the new release's version and tarball digests into `circuits.json`, then:
+and each tarball's sha256, checked against every download. The release's tag
+must name the commit in its manifest, and that commit must be on
+libID-circuits' `main`. The pin moves only to a release whose run is green.
+To move it, write the new release's version and tarball digests into
+`circuits.json`, then:
 
 ```sh
 scripts/vendor-circuit-verifiers.sh   # rewrite the verifiers from the pin

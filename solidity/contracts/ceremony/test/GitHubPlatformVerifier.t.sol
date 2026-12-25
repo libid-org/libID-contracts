@@ -151,29 +151,12 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     /// The exchange response: the bearer committed and framed by the revealed
     /// `"access_token":"` anchor and its closing quote, every other byte hidden
     /// behind a commitment of its own.
-    function _exchangeResponse() private pure returns (AttestationBuilder.Direction memory) {
-        bytes memory status = "HTTP/1.1 200 OK";
-        bytes memory anchor = '"access_token":"';
-        uint32 statusEnd = uint32(status.length);
-        uint32 headEnd = 17;
-        uint32 anchorEnd = headEnd + uint32(anchor.length);
-        uint32 bearerEnd = anchorEnd + 40;
-        uint32 quoteEnd = bearerEnd + 1;
-        uint32 total = quoteEnd + 20;
-
-        return AttestationBuilder.Direction({
-            revealed: AttestationBuilder.three(
-                AttestationBuilder.Range({start: 0, value: status}),
-                AttestationBuilder.Range({start: headEnd, value: anchor}),
-                AttestationBuilder.Range({start: bearerEnd, value: '"'})
-            ),
-            commitments: AttestationBuilder.three(
-                AttestationBuilder.Commitment({start: statusEnd, end: headEnd, value: bytes32(uint256(0x88))}),
-                AttestationBuilder.Commitment({start: anchorEnd, end: bearerEnd, value: TOKEN_COMMITMENT}),
-                AttestationBuilder.Commitment({start: quoteEnd, end: total, value: bytes32(uint256(0x99))})
-            ),
-            length: total
-        });
+    function _exchangeResponse() private pure returns (AttestationBuilder.Direction memory received) {
+        received.okHead("OK", bytes32(uint256(0x88)))
+            .reveal('"access_token":"')
+            .commit(new bytes(40), TOKEN_COMMITMENT)
+            .reveal('"')
+            .commit(new bytes(20), bytes32(uint256(0x99)));
     }
 
     function _exchange(bytes32 authority) private view returns (ICeremony.Attestation memory) {
@@ -189,7 +172,8 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     /// The pretty-printed identity response: anchors revealed, login and id
     /// each committed, every other byte committed.
     function _identityResponse() private pure returns (AttestationBuilder.Direction memory received) {
-        received.commit("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n{\n  ", OTHER)
+        received.okHead("OK\r\ncontent-type: application/json", OTHER)
+            .commit("{\n  ", OTHER)
             .reveal('"login": "')
             .commit("OctoCat", HANDLE_COMMITMENT)
             .reveal('"')
@@ -202,7 +186,8 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
 
     /// The response up to the id's anchor, honest: the login framed.
     function _upToTheId() private pure returns (AttestationBuilder.Direction memory received) {
-        received.commit("HTTP/1.1 200 OK\r\n\r\n{\n  ", OTHER)
+        received.okHead("OK", OTHER)
+            .commit("{\n  ", OTHER)
             .reveal('"login": "')
             .commit("OctoCat", HANDLE_COMMITMENT)
             .reveal('"')
@@ -704,7 +689,8 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
 
     function test_rejectsAResponseWithNoLogin() public {
         AttestationBuilder.Direction memory received;
-        received.commit("HTTP/1.1 200 OK\r\n\r\n{", OTHER)
+        received.okHead("OK", OTHER)
+            .commit("{", OTHER)
             .reveal('"username":"')
             .commit("OctoCat", HANDLE_COMMITMENT)
             .reveal('",')
@@ -731,7 +717,8 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     /// @dev The login committed with its closing quote frames nothing.
     function test_refusesALoginCommittedWithItsClosingQuote() public {
         AttestationBuilder.Direction memory received;
-        received.commit("HTTP/1.1 200 OK\r\n\r\n{\n  ", OTHER)
+        received.okHead("OK", OTHER)
+            .commit("{\n  ", OTHER)
             .reveal('"login": "')
             .commit('OctoCat"', HANDLE_COMMITMENT)
             .reveal(",")
@@ -869,7 +856,7 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     /// @dev The record reveals the anchors and the id's terminator, and
     ///      neither value in any case.
     function test_theIdentityRecordRevealsNeitherTheIdNorTheLogin() public view {
-        bytes memory attested = vm.parseJsonBytes(vm.readFile(RUST_SESSION), ".identity.attested_data");
+        bytes memory attested = AttestationBuilder.fixtureSession(vm.readFile(RUST_SESSION), ".identity").attestedData;
         assertFalse(AttestationBuilder.contains(attested, "583231"), "the id");
         assertFalse(AttestationBuilder.contains(attested, "OctoCat"), "the login");
         assertFalse(AttestationBuilder.contains(attested, "octocat"), "the folded login");
@@ -889,7 +876,8 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
         assertEq(sha256(bytes.concat("583231", _blinder(json, ".identity_link_witness.id.blinder"))), id);
         assertEq(sha256(bytes.concat("OctoCat", _blinder(json, ".identity_link_witness.handle.blinder"))), handle);
 
-        CeremonyAttestation.AttestedData memory data = this.decode(vm.parseJsonBytes(json, ".identity.attested_data"));
+        CeremonyAttestation.AttestedData memory data =
+            this.decode(AttestationBuilder.fixtureSession(json, ".identity").attestedData);
         assertEq(
             CeremonyAttestation.requireFramedInteger(CeremonyAttestation.framing(data.received), '"id":').commitment, id
         );
@@ -961,7 +949,8 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     ///      removed.
     function test_framesTheIdentityGitHubPrettyPrints() public {
         AttestationBuilder.Direction memory received;
-        received.commit("HTTP/1.1 200 OK\r\n\r\n{\n  ", OTHER)
+        received.okHead("OK", OTHER)
+            .commit("{\n  ", OTHER)
             .reveal('"login" :  "')
             .commit("OctoCat", HANDLE_COMMITMENT)
             .reveal('"')
@@ -1139,13 +1128,8 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     }
 
     function test_rejectsAnExchangeResponseWithNoRevealedAnchors() public {
-        AttestationBuilder.Direction memory received = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: "HTTP/1.1 200 OK"})),
-            commitments: AttestationBuilder.one(
-                AttestationBuilder.Commitment({start: 15, end: 80, value: TOKEN_COMMITMENT})
-            ),
-            length: 80
-        });
+        AttestationBuilder.Direction memory received;
+        received.okHead("OK", bytes32(uint256(0x88))).commit(new bytes(61), TOKEN_COMMITMENT);
         bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_GITHUB, T0, _exchangeSent(), received);
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
         s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});

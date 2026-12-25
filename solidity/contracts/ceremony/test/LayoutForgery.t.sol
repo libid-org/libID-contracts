@@ -83,29 +83,13 @@ contract LayoutForgeryTest is Test {
             length: bodyEnd
         });
 
-        bytes memory prefix = '"access_token":"';
-        uint32 headEnd = 17;
-        uint32 prefixEnd = headEnd + uint32(prefix.length);
-        uint32 bearerEnd = prefixEnd + 12;
-        uint32 quoteEnd = bearerEnd + 1;
-        uint32 total = quoteEnd + 24;
-        // Status line revealed at 0, its CRLF committed, then the framed bearer.
-        bytes memory status = "HTTP/1.1 200 OK";
-        AttestationBuilder.Direction memory received = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.three(
-                AttestationBuilder.Range({start: 0, value: status}),
-                AttestationBuilder.Range({start: headEnd, value: prefix}),
-                AttestationBuilder.Range({start: bearerEnd, value: '"'})
-            ),
-            commitments: AttestationBuilder.three(
-                AttestationBuilder.Commitment({
-                    start: uint32(status.length), end: headEnd, value: bytes32(uint256(0x8888))
-                }),
-                AttestationBuilder.Commitment({start: prefixEnd, end: bearerEnd, value: TOKEN_COMMITMENT}),
-                AttestationBuilder.Commitment({start: quoteEnd, end: total, value: bytes32(uint256(0x9999))})
-            ),
-            length: total
-        });
+        // The head revealed as the clients reveal it, then the framed bearer.
+        AttestationBuilder.Direction memory received;
+        received.okHead("OK", bytes32(uint256(0x8888)))
+            .reveal('"access_token":"')
+            .commit("BEARERBEARER", TOKEN_COMMITMENT)
+            .reveal('"')
+            .commit(new bytes(24), bytes32(uint256(0x9999)));
 
         bytes memory attested = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, received);
         return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});

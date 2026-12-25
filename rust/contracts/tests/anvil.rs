@@ -31,7 +31,7 @@ use libid_contracts::{
         upgrade_uups,
         ProxyReads,
     },
-    send_with_nonce_retry,
+    send_once,
     Artifacts,
     Error,
 };
@@ -367,20 +367,15 @@ async fn a_mined_revert_is_an_error() {
     .unwrap();
 
     // A gas limit skips the estimate that would refuse the call before
-    // sending: 30k pays for the calldata, not for the upgrade. The macro
-    // returns early on a failed nonce read, so it runs in a block of its
-    // own.
-    let sent = async {
-        send_with_nonce_retry!(
-            IUUPSUpgradeable::new(proxy, &provider)
-                .upgradeToAndCall(new_impl, Bytes::new())
-                .gas(30_000),
-            "NotaryService.upgradeToAndCall",
-            &provider,
-            deployer
-        )
-    }
-    .await;
+    // sending: 30k pays for the calldata, not for the upgrade.
+    let sent = send_once!(
+        IUUPSUpgradeable::new(proxy, &provider)
+            .upgradeToAndCall(new_impl, Bytes::new())
+            .gas(30_000),
+        "NotaryService.upgradeToAndCall",
+        &provider,
+        deployer
+    );
     assert!(matches!(sent, Err(Error::Reverted { .. })), "{sent:?}");
     assert_eq!(
         provider

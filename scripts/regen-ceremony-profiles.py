@@ -129,11 +129,8 @@ class Session:
 
     @property
     def request_line(self) -> str:
-        """The request-line prefix a Platform Verifier compares byte for byte.
-
-        The trailing space stops `GET /user` from prefixing `GET /users/me`.
-        """
-        return f"{self.method} {self.path} "
+        """The whole request line a Platform Verifier compares, CRLF included."""
+        return f"{self.method} {self.path} {HTTP_VERSION}\r\n"
 
 
 @dataclass(frozen=True)
@@ -647,15 +644,15 @@ def gen_sol(spec: Spec) -> str:
         "",
         "    // --- Sessions -------------------------------------------------------------",
         "",
-        "    /// @dev The request-line prefix each session sends, trailing space included.",
-        "    ///      The space stops `GET /user` from prefixing `GET /users/me`.",
+        "    /// @dev The whole request line each session sends, its CRLF included, so no",
+        "    ///      byte extends the path or the version.",
         "",
     ]
     for profile in profiles:
         name = upper(profile.platform)
         for session in profile.sessions:
             const = f"{name}_{upper(session.KIND)}_REQUEST_LINE"
-            lines.append(f'    bytes internal constant {const} = "{session.request_line}";')
+            lines.append(f'    bytes internal constant {const} = "{escaped(session.request_line)}";')
 
     lines += [
         "",
@@ -857,7 +854,7 @@ def sol_lookups(spec: Spec) -> list[str]:
             "bytes memory",
             [(p, f"{upper(p)}_{upper(session_name)}_REQUEST_LINE") for p, _ in with_session],
             None,
-            f"The {session_name} session's request-line prefix.",
+            f"The {session_name} session\'s whole request line, CRLF included.",
         )
         # The hashes `_field` and `_hash` compute from each required line, so
         # no verifier parses the CRLF block at run time.
@@ -947,7 +944,7 @@ def rust_session(session: Session, indent: int) -> list[str]:
         f'{pad}    authority: "{session.authority}",',
         f'{pad}    method: "{session.method}",',
         f'{pad}    path: "{session.path}",',
-        f'{pad}    request_line: "{session.request_line}",',
+        f'{pad}    request_line: "{escaped(session.request_line)}",',
         f"{pad}}},",
     ]
 
@@ -1001,8 +998,8 @@ def gen_rust(spec: Spec) -> str:
         "    pub authority: &'static str,",
         "    pub method: &'static str,",
         "    pub path: &'static str,",
-        "    /// The request-line prefix the verifier compares byte for byte. The",
-        "    /// trailing space stops `GET /user` from prefixing `GET /users/me`.",
+        "    /// The whole request line the verifier compares byte for byte, its",
+        "    /// `\\r\\n` included.",
         "    pub request_line: &'static str,",
         "}",
         "",
@@ -1121,8 +1118,8 @@ def gen_rust(spec: Spec) -> str:
 def ts_str(value: str | None) -> str:
     if value is None:
         return "null"
-    escaped = value.replace("\\", "\\\\").replace("'", "\\'")
-    return f"'{escaped}'"
+    quoted = value.replace("\\", "\\\\").replace("'", "\\'")
+    return f"'{escaped(quoted)}'"
 
 
 def ts_doc(note: Note, indent: str = "") -> list[str]:
@@ -1190,7 +1187,7 @@ def gen_ts(spec: Spec) -> str:
         "  readonly authority: string",
         "  readonly method: string",
         "  readonly path: string",
-        "  /** The request-line prefix the verifier compares byte for byte. */",
+        "  /** The whole request line the verifier compares byte for byte, CRLF included. */",
         "  readonly requestLine: string",
         "}",
         "",

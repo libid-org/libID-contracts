@@ -13,7 +13,8 @@
 #
 # The pin is solidity/contracts/circuits/circuits.json: the release version
 # and each tarball's sha256. Downloads and the release manifest must match it,
-# and every circuit must ship the same table. The vendored files are
+# and every circuit must ship the same table. The release's tag must name the
+# manifest's commit, and that commit must be on libid-circuits' main. The vendored files are
 # gitignored; run this before every build. It also writes two committed
 # files: CircuitCodehashes.sol, the runtime code hashes the Platform Verifiers
 # pin, and IHonkVerifierErrors.sol, the verifiers' errors named from their
@@ -30,7 +31,7 @@
 # --local takes the files from a libid-circuits `scripts/build.sh --out
 # <artifacts>` build, for development only; the written verifiers say so.
 #
-# Requires curl, jq, tar, forge, cast and shasum or sha256sum.
+# Requires curl, git, jq, tar, forge, cast and shasum or sha256sum.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,7 +41,8 @@ DEST="$SOLIDITY/$DEST_REL"
 PIN="$DEST/circuits.json"
 CODEHASHES="CircuitCodehashes.sol"
 HONK_ERRORS="IHonkVerifierErrors.sol"
-RELEASES="https://github.com/libid-org/libID-circuits/releases/download"
+CIRCUITS_REPO="https://github.com/libid-org/libID-circuits"
+RELEASES="$CIRCUITS_REPO/releases/download"
 
 LOCAL=""
 if [[ "${1:-}" == "--local" ]]; then
@@ -52,7 +54,7 @@ if [[ $# -gt 0 ]]; then
     exit 2
 fi
 
-for tool in curl jq tar forge cast cmp; do
+for tool in curl git jq tar forge cast cmp; do
     command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 1; }
 done
 sha256() {
@@ -246,6 +248,22 @@ curl -fsSL -o "$WORK/manifest.json" "$RELEASES/$TAG/manifest.json"
 released="$(jq -r '.version' "$WORK/manifest.json")"
 [[ "$released" == "$VERSION" ]] ||
     { echo "the $TAG manifest declares version '$released', the pin says $VERSION" >&2; exit 1; }
+
+# The commit the release was built from: the one its tag names, on main.
+# `tree:0` fetches the commits alone.
+commit="$(jq -r '.commit' "$WORK/manifest.json")"
+[[ "$commit" =~ ^[0-9a-f]{40}$ ]] ||
+    { echo "the $TAG manifest names no commit: '$commit'" >&2; exit 1; }
+history="$WORK/circuits.git"
+git init -q --bare "$history"
+git -C "$history" fetch -q --no-tags --filter=tree:0 "$CIRCUITS_REPO" \
+    "refs/heads/main:refs/heads/main" "refs/tags/$TAG:refs/tags/$TAG" ||
+    { echo "cannot fetch main and $TAG of $CIRCUITS_REPO" >&2; exit 1; }
+tagged="$(git -C "$history" rev-parse --verify "refs/tags/$TAG^{commit}")"
+[[ "$tagged" == "$commit" ]] ||
+    { echo "the $TAG manifest names commit $commit, the tag names $tagged" >&2; exit 1; }
+git -C "$history" merge-base --is-ancestor "$commit" refs/heads/main ||
+    { echo "$TAG is commit $commit, which is not on libid-circuits' main" >&2; exit 1; }
 
 for i in "${!CIRCUITS[@]}"; do
     circuit="${CIRCUITS[$i]}" contract="${CONTRACTS[$i]}" want="${DIGESTS[$i]}"
