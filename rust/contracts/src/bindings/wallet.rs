@@ -592,6 +592,7 @@ mod tests {
         policy_hash: B256,
         keyed_transaction_data: Bytes,
         keyless_transaction_data: Bytes,
+        unnamed_transaction_data: Bytes,
     }
 
     #[test]
@@ -701,6 +702,16 @@ mod tests {
         assert_eq!(
             transaction_data(v.chain_id, v.wallet, v.submitter, &Bytes::new(), &policy),
             v.keyless_transaction_data
+        );
+        assert_eq!(
+            transaction_data(
+                v.chain_id,
+                Address::ZERO,
+                Address::ZERO,
+                &v.session_key,
+                &policy
+            ),
+            v.unnamed_transaction_data
         );
     }
 

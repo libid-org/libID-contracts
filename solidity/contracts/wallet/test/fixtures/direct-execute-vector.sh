@@ -40,6 +40,8 @@ POLICY_HASH=$(cast keccak "$(cast abi-encode "f(uint48,uint48,bool,uint8,bytes32
 KEYED=$(cast abi-encode "f(uint256,address,address,bytes,bytes32)" $CHAIN $WALLET $SUBMITTER $KEY "$POLICY_HASH")
 KEYLESS=$(cast abi-encode "f(uint256,address,address,bytes,bytes32)" $CHAIN $WALLET $SUBMITTER 0x \
   0x0000000000000000000000000000000000000000000000000000000000000000)
+NONE=0x0000000000000000000000000000000000000000
+UNNAMED=$(cast abi-encode "f(uint256,address,address,bytes,bytes32)" $CHAIN $NONE $NONE $KEY "$POLICY_HASH")
 BELOW=$(cast keccak "$(cast abi-encode "f(bytes32,uint48,bytes32)" "$DIGEST" $AT "$(cast keccak $KEY)")")
 
 cat <<JSON
@@ -93,6 +95,7 @@ cat <<JSON
   "rulesHash": "$RULES_HASH",
   "policyHash": "$POLICY_HASH",
   "keyedTransactionData": "$KEYED",
-  "keylessTransactionData": "$KEYLESS"
+  "keylessTransactionData": "$KEYLESS",
+  "unnamedTransactionData": "$UNNAMED"
 }
 JSON

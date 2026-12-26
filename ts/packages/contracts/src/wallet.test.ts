@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { type Address, type Hex, keccak256, toHex, zeroHash } from 'viem'
+import { type Address, type Hex, keccak256, toHex, zeroAddress, zeroHash } from 'viem'
 import { describe, expect, it } from 'vitest'
 
 import { WALLET_BIND_DOMAIN } from './operations.js'
@@ -75,6 +75,7 @@ interface Vector {
   policyHash: Hex
   keyedTransactionData: Hex
   keylessTransactionData: Hex
+  unnamedTransactionData: Hex
 }
 
 const VECTOR = JSON.parse(
@@ -158,6 +159,9 @@ describe('the client helpers', () => {
     )
     expect(walletTransactionData(v.chainId, v.wallet, v.submitter, '0x', POLICY)).toBe(
       v.keylessTransactionData,
+    )
+    expect(walletTransactionData(v.chainId, zeroAddress, zeroAddress, v.sessionKey, POLICY)).toBe(
+      v.unnamedTransactionData,
     )
   })
 })

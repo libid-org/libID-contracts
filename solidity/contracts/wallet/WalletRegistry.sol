@@ -111,8 +111,8 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
         address wallet = _s().entries[identity].wallet;
         if (wallet == address(0) || _genesisOf(wallet) != 0) revert ReleaseRefused(wallet);
         if (_key(data, wallet, address(0), msg.sender, 0).length != 0) revert BadTransactionData(data.length);
-        _enter(identity, address(0), claimed.metadataObservedAt);
         _spend(claimed.sessionId);
+        _enter(identity, address(0), claimed.metadataObservedAt);
     }
 
     function quote(bytes32 platformId, uint16 verifierVersion) external view returns (uint256) {

@@ -281,8 +281,8 @@ contract WalletDirectoryTest is WalletSuite {
         assertEq(registry.walletFor(GOOGLE, CAROL), own, "the unlink kept the entry");
     }
 
-    /// Carol's Google login observed at `at`, which `w` submits itself: a link there, or a removal, with `key` or
-    /// none. Refused as no newer than `known`, unless that is zero.
+    /// Carol's Google login observed at `at`, which `w` submits itself: a link there, a session, or a removal, with
+    /// `key` or none. Refused as no newer than `known`, unless that is zero.
     function _carolAt(address w, bytes32 domain, bytes memory key, uint64 at, uint64 known) internal {
         bytes memory payload =
             _payload(GOOGLE, CAROL, domain, _txData(w, key, key.length == 0 ? bytes32(0) : _ph(_admin())));
@@ -290,6 +290,7 @@ contract WalletDirectoryTest is WalletSuite {
         if (known != 0) vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, at, known));
         vm.prank(w);
         if (domain == REMOVE) IWebWallet(w).removeSessionsByLogin(GOOGLE, V1, payload, _admin());
+        else if (domain == ADD) IWebWallet(w).addSessionByLogin(GOOGLE, V1, payload, _admin());
         else IWebWallet(w).linkIdentity(GOOGLE, V1, payload);
     }
 
@@ -306,6 +307,9 @@ contract WalletDirectoryTest is WalletSuite {
         vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, 0, 0));
         IWebWallet(w).linkIdentity(GOOGLE, V1, undated);
         _carolAt(w, LINK, "", t, 0);
+        // An older link at the entry's own wallet is accepted and leaves the time.
+        _carolAt(w, LINK, "", t - 5, 0);
+        _carolAt(w, ADD, _key(CAROL_PK), t, t);
         _carolAt(w, REMOVE, "", t - 1, t);
         _carolAt(w, REMOVE, "", t, t);
         _carolAt(w, REMOVE, "", t + 10, 0);
@@ -397,9 +401,11 @@ contract WalletDirectoryTest is WalletSuite {
         vm.expectPartialRevert(IWalletRegistry.BadTransactionData.selector);
         registry.release(X, V1, payload);
         payload = _releasePayload(address(s), relayer, "");
-        xStub.setObservedAt(linked);
-        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, linked, linked));
-        registry.release(X, V1, payload);
+        for (uint64 at = linked - 1; at <= linked; ++at) {
+            xStub.setObservedAt(at);
+            vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.StaleProof.selector, at, linked));
+            registry.release(X, V1, payload);
+        }
         xStub.setObservedAt(linked + 1);
         registry.release(X, V1, payload);
         payload = _linkPayload(address(s), X, ALICE, "");

@@ -303,7 +303,8 @@ contract WalletAbiTest is WalletBase {
         );
     }
 
-    /// The vector's operation domains and link or login transaction data, which the registry accepts for its wallet.
+    /// The vector's operation domains and transaction data, which the registry accepts: a link and a login for its
+    /// wallet, a release with the link's data, and a login that names no wallet.
     function test_theTransactionDataVector() public {
         string memory j = vm.readFile("contracts/wallet/test/fixtures/direct-execute-vector.json");
         assertEq(LINK_IDENTITY_DOMAIN, vm.parseJsonBytes32(j, ".linkIdentityDomain"), "link domain");
@@ -326,6 +327,18 @@ contract WalletAbiTest is WalletBase {
         payload = _payload(X, ALICE, ADD, keyed);
         vm.prank(w);
         assertEq(registry.check(ADD, X, V1, payload, submitter, policyHash).key, key, "the registry's key");
+
+        payload = _payload(X, ALICE, RELEASE, keyless);
+        vm.prank(submitter);
+        registry.release(X, V1, payload);
+        address own = factory.createWallet(X, ALICE, 0);
+        assertEq(registry.walletFor(X, ALICE), own, "not released");
+
+        bytes memory unnamed = vm.parseJsonBytes(j, ".unnamedTransactionData");
+        assertEq(unnamed, abi.encode(block.chainid, address(0), address(0), key, policyHash), "unnamed");
+        payload = _payload(X, ALICE, ADD, unnamed);
+        vm.prank(own);
+        assertEq(registry.check(ADD, X, V1, payload, own, policyHash).key, key, "the unnamed login's key");
     }
 
     function _erc7201(string memory id) internal pure returns (bytes32) {
