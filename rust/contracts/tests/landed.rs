@@ -62,7 +62,10 @@ use libid_contracts::{
     },
     send_once,
 };
-use serde_json::value::RawValue;
+use serde_json::value::{
+    to_raw_value,
+    RawValue,
+};
 use tower::{
     Layer,
     Service,
@@ -171,14 +174,12 @@ impl Lagging {
                     } else {
                         STALE_GAS
                     };
-                    ResponsePayload::Success(
-                        serde_json::value::to_raw_value(&U64::from(gas)).expect("gas"),
-                    )
+                    ResponsePayload::Success(to_raw_value(&U64::from(gas)).expect("gas"))
                 }
             }
-            "eth_chainId" => ResponsePayload::Success(
-                serde_json::value::to_raw_value(&U64::from(10)).expect("chain"),
-            ),
+            "eth_chainId" => {
+                ResponsePayload::Success(to_raw_value(&U64::from(10)).expect("chain"))
+            }
             other => ResponsePayload::Failure(ErrorPayload {
                 code: -32601,
                 message: Cow::Owned(format!("{other} is not scripted")),

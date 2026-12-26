@@ -121,10 +121,6 @@ struct PinnedCircuit {
     sha256: Option<String>,
 }
 
-fn pin(artifacts: &Artifacts) -> Result<Pin> {
-    artifacts.read("circuits.json")
-}
-
 /// Whether `version` is `X.Y.Z` or the pre-release `X.Y.Z-rc.N`.
 fn is_release_version(version: &str) -> bool {
     let numeric = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
@@ -142,15 +138,26 @@ fn is_release_version(version: &str) -> bool {
 ///
 /// Errors for an [`Artifacts::from_dir`] over a raw forge `out/`, which carries no pin.
 pub fn version(artifacts: &Artifacts) -> Result<String> {
-    let version = pin(artifacts)?.version;
-    if !is_release_version(&version) {
-        return Err(Error::Artifact {
-            detail: format!(
-                "circuits.json version '{version}' is not X.Y.Z or X.Y.Z-rc.N"
-            ),
-        });
+    artifacts.circuits_version()
+}
+
+impl Artifacts {
+    fn circuits_pin(&self) -> Result<Pin> {
+        self.read("circuits.json")
     }
-    Ok(version)
+
+    /// What [`version`] answers.
+    pub fn circuits_version(&self) -> Result<String> {
+        let version = self.circuits_pin()?.version;
+        if !is_release_version(&version) {
+            return Err(Error::Artifact {
+                detail: format!(
+                    "circuits.json version '{version}' is not X.Y.Z or X.Y.Z-rc.N"
+                ),
+            });
+        }
+        Ok(version)
+    }
 }
 
 /// Deploy `circuit`'s Honk verifier and return its address, which a
@@ -229,7 +236,7 @@ mod tests {
     /// a consumer deploys by.
     #[test]
     fn the_enum_matches_the_pin() {
-        let pin = pin(&Artifacts::embedded()).unwrap();
+        let pin = Artifacts::embedded().circuits_pin().unwrap();
         assert_eq!(pin.circuits.len(), Circuit::ALL.len());
         for circuit in Circuit::ALL {
             let entry = &pin.circuits[circuit.name()];

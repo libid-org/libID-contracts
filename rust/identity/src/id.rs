@@ -4,9 +4,12 @@
 //! Ids are never normalized; these checks mirror the circuits' `check_id`
 //! and run the same `idVectors` table.
 
-use crate::platforms::{
-    self as v,
-    IdError,
+use crate::{
+    handle::is_string_byte,
+    platforms::{
+        self as v,
+        IdError,
+    },
 };
 
 /// What a platform allows in an id.
@@ -42,7 +45,7 @@ pub fn check_id(id: &str, rules: IdRules) -> Result<(), IdError> {
         if rules.decimal {
             b.is_ascii_digit()
         } else {
-            crate::handle::is_string_byte(b)
+            is_string_byte(b)
         }
     };
     if !bytes.iter().all(|&b| allowed(b)) {
