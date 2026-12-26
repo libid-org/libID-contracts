@@ -1,13 +1,6 @@
 //! Bindings for the ENS resolver (`solidity/contracts/ens/`), read from the
 //! compiled artifact.
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives)]

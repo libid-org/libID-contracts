@@ -4,13 +4,6 @@
 //! [`platform_verifier`](crate::platform_verifier) builds a Platform Verifier
 //! initializer and checks its rules.
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod notary_service {
     alloy::sol!(
         #[sol(rpc, all_derives)]
@@ -22,13 +15,6 @@ mod notary_service {
 /// `ceremony/NotaryService.sol`: authenticates one attestation for one fee.
 pub use notary_service::NotaryService;
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod proof_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
@@ -41,13 +27,6 @@ mod proof_verifier {
 /// Platform Verifier answers for a `(platformId, verifierVersion)` pair.
 pub use proof_verifier::CeremonyProofVerifier;
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod jwt_roots {
     alloy::sol!(
         #[sol(rpc, all_derives)]
@@ -66,13 +45,6 @@ pub use jwt_roots::JwtRoots as GoogleJwtRoots;
 /// returns it.
 pub use jwt_roots::JwtRootsBase;
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod i_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
@@ -85,13 +57,6 @@ mod i_platform_verifier {
 /// Platform Verifier, `platformId()` among it.
 pub use i_platform_verifier::IPlatformVerifier;
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod platform_verifier_base {
     alloy::sol!(
         #[sol(rpc, all_derives)]
@@ -104,13 +69,6 @@ mod platform_verifier_base {
 /// Verifier holds, `circuitCodehash()` among them.
 pub use platform_verifier_base::PlatformVerifierBase;
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod x_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
@@ -122,13 +80,6 @@ mod x_platform_verifier {
 /// `ceremony/XPlatformVerifier.sol`: the `x/v1` profile.
 pub use x_platform_verifier::XPlatformVerifier;
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod github_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
@@ -140,13 +91,6 @@ mod github_platform_verifier {
 /// `ceremony/GitHubPlatformVerifier.sol`: the `github/v1` profile.
 pub use github_platform_verifier::GitHubPlatformVerifier;
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod google_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
@@ -158,13 +102,6 @@ mod google_platform_verifier {
 /// `ceremony/GooglePlatformVerifier.sol`: the `google/v1` profile.
 pub use google_platform_verifier::GooglePlatformVerifier;
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod telegram_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
@@ -176,13 +113,6 @@ mod telegram_platform_verifier {
 /// `ceremony/TelegramPlatformVerifier.sol`: the `telegram/v1` profile.
 pub use telegram_platform_verifier::TelegramPlatformVerifier;
 
-#[expect(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes,
-    reason = "`alloy::sol!` writes this code from the ABI"
-)]
 mod payloads {
     alloy::sol!(
         #[sol(all_derives)]
