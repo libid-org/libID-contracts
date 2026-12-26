@@ -2,11 +2,12 @@
 //! compiled artifacts: the ERC1967 proxy constructor and the UUPS upgrade
 //! entrypoint.
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod erc1967_proxy {
     alloy::sol!(
@@ -16,11 +17,12 @@ mod erc1967_proxy {
     );
 }
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod uups {
     alloy::sol!(

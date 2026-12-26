@@ -18,7 +18,10 @@ use alloy::{
         TransactionReceipt,
         TransactionRequest,
     },
-    sol_types::SolCall,
+    sol_types::{
+        SolCall,
+        SolValue,
+    },
 };
 
 use crate::{
@@ -210,6 +213,10 @@ pub async fn deploy_with_ctor<P: Provider>(
 
 /// Deploy an ERC1967 proxy pointing at `implementation` with `init_data` (the
 /// ABI-encoded initializer call).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a public signature that others call"
+)]
 pub async fn deploy_proxy<P: Provider>(
     provider: &P,
     proxy_bytecode: &Bytes,
@@ -219,8 +226,7 @@ pub async fn deploy_proxy<P: Provider>(
     sender: Option<Address>,
 ) -> Result<Address> {
     // ERC1967Proxy constructor: (address implementation, bytes memory _data)
-    let constructor_args =
-        alloy::sol_types::SolValue::abi_encode_params(&(implementation, init_data));
+    let constructor_args = (implementation, init_data).abi_encode_params();
     deploy_with_ctor(provider, proxy_bytecode, &constructor_args, label, sender).await
 }
 
@@ -258,6 +264,10 @@ pub async fn deploy_behind_proxy<P: Provider, C: SolCall>(
 /// Returns the new implementation address. `data` is usually empty (state is
 /// already initialized); pass a re-initializer call when the upgrade needs
 /// one.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "a public signature that others call"
+)]
 pub async fn upgrade_uups<P: Provider>(
     provider: &P,
     artifacts: &Artifacts,
@@ -313,6 +323,10 @@ pub async fn upgrade_uups<P: Provider>(
 ///
 /// `sender` opts into explicit nonce management (see
 /// [`deploy_contract_from`]).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each says one thing of one deploy"
+)]
 pub(crate) async fn deploy_via_create2<P: Provider>(
     provider: &P,
     salt: B256,

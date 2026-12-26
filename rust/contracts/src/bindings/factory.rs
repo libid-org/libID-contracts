@@ -1,11 +1,12 @@
 //! Bindings for the deterministic deployment factory
 //! (`solidity/contracts/factory/`), read from the compiled artifact.
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod inner {
     alloy::sol!(

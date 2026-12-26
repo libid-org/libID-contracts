@@ -2,11 +2,12 @@
 //! compiled artifact: value held against a handle node until its holder claims
 //! it, refundable by its sender from its `refundableAt` until then.
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod inner {
     alloy::sol!(
@@ -16,11 +17,12 @@ mod inner {
     );
 }
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod legacy_events {
     alloy::sol!(

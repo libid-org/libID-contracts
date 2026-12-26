@@ -7,11 +7,12 @@
 //! allows, and logs `BindFee` for every bind, with `DiscountedBind` beside a
 //! discounted one.
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod inner {
     alloy::sol!(

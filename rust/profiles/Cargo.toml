@@ -11,6 +11,9 @@ categories = ["cryptography::cryptocurrencies"]
 include = ["src/**", "README.md"]
 
 # Callers hash a platform name into its id, so keccak is a dev-dependency.
+[lints]
+workspace = true
+
 [dependencies]
 
 # The vectors hash the strings and compare with the numbers

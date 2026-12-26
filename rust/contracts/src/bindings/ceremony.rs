@@ -4,11 +4,12 @@
 //! [`platform_verifier`](crate::platform_verifier) builds a Platform Verifier
 //! initializer and checks its rules.
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod notary_service {
     alloy::sol!(
@@ -21,11 +22,12 @@ mod notary_service {
 /// `ceremony/NotaryService.sol`: authenticates one attestation for one fee.
 pub use notary_service::NotaryService;
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod proof_verifier {
     alloy::sol!(
@@ -39,11 +41,12 @@ mod proof_verifier {
 /// Platform Verifier answers for a `(platformId, verifierVersion)` pair.
 pub use proof_verifier::CeremonyProofVerifier;
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod jwt_roots {
     alloy::sol!(
@@ -63,11 +66,12 @@ pub use jwt_roots::JwtRoots as GoogleJwtRoots;
 /// returns it.
 pub use jwt_roots::JwtRootsBase;
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod i_platform_verifier {
     alloy::sol!(
@@ -81,11 +85,12 @@ mod i_platform_verifier {
 /// Platform Verifier, `platformId()` among it.
 pub use i_platform_verifier::IPlatformVerifier;
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod platform_verifier_base {
     alloy::sol!(
@@ -99,11 +104,12 @@ mod platform_verifier_base {
 /// Verifier holds, `circuitCodehash()` among them.
 pub use platform_verifier_base::PlatformVerifierBase;
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod x_platform_verifier {
     alloy::sol!(
@@ -116,11 +122,12 @@ mod x_platform_verifier {
 /// `ceremony/XPlatformVerifier.sol`: the `x/v1` profile.
 pub use x_platform_verifier::XPlatformVerifier;
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod github_platform_verifier {
     alloy::sol!(
@@ -133,11 +140,12 @@ mod github_platform_verifier {
 /// `ceremony/GitHubPlatformVerifier.sol`: the `github/v1` profile.
 pub use github_platform_verifier::GitHubPlatformVerifier;
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod google_platform_verifier {
     alloy::sol!(
@@ -150,11 +158,12 @@ mod google_platform_verifier {
 /// `ceremony/GooglePlatformVerifier.sol`: the `google/v1` profile.
 pub use google_platform_verifier::GooglePlatformVerifier;
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod telegram_platform_verifier {
     alloy::sol!(
@@ -167,11 +176,12 @@ mod telegram_platform_verifier {
 /// `ceremony/TelegramPlatformVerifier.sol`: the `telegram/v1` profile.
 pub use telegram_platform_verifier::TelegramPlatformVerifier;
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod payloads {
     alloy::sol!(

@@ -71,7 +71,10 @@ use alloy::{
     },
 };
 use serde::Deserialize;
-use serde_json::value::RawValue;
+use serde_json::value::{
+    to_raw_value,
+    RawValue,
+};
 use tower::{
     Layer,
     Service,
@@ -185,8 +188,8 @@ impl Landed {
         if !unpinned || params.len() < at {
             return Ok(request);
         }
-        let pinned = serde_json::value::to_raw_value(&BlockId::number(block))
-            .map_err(TransportErrorKind::custom)?;
+        let pinned =
+            to_raw_value(&BlockId::number(block)).map_err(TransportErrorKind::custom)?;
         if params.len() == at {
             params.push(pinned);
         } else {

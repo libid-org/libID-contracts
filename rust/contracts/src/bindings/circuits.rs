@@ -1,11 +1,12 @@
 //! Bindings for the bb-generated UltraHonk verifiers in
 //! `solidity/contracts/circuits`, read from the compiled artifacts.
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod honk_verifier {
     alloy::sol!(
@@ -15,11 +16,12 @@ mod honk_verifier {
     );
 }
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
     non_camel_case_types,
-    unused_attributes
+    unused_attributes,
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod honk_verifier_errors {
     alloy::sol!(
