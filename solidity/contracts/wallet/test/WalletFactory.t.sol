@@ -180,8 +180,8 @@ contract WalletFactoryTest is WalletBase {
     /// The factory and registry sit at their `LibidFactory` names; the release, the forwarder and the registry's
     /// quote name them and the Proof Verifier.
     function test_theStackIsWiredByName() public {
-        assertEq(address(factory), names.predict("WalletFactory"), "the factory is not at its name");
-        assertEq(address(registry), names.predict("WalletRegistry"), "the registry is not at its name");
+        assertEq(address(factory), names.predict("libid.WalletFactory"), "the factory is not at its name");
+        assertEq(address(registry), names.predict("libid.WalletRegistry"), "the registry is not at its name");
         assertEq(IWebWallet(impl1).FACTORY(), address(factory), "the release's factory");
         assertEq(IWebWallet(impl1).REGISTRY(), address(registry), "the release's registry");
         assertEq(factory.REGISTRY(), address(registry), "the factory's registry");

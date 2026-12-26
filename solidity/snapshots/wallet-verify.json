@@ -1,7 +1,7 @@
 {
   "CALL_OVERHEAD": "20000",
-  "rules(per call)": "38186",
-  "rules(refund)": "55661",
+  "rules(per call)": "38174",
+  "rules(refund)": "55673",
   "verify(ECDSA)": "3936",
   "verify(P-256)": "13018",
   "verify(WebAuthn)": "19724",

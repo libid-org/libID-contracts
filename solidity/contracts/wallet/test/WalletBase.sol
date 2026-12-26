@@ -123,11 +123,13 @@ abstract contract WalletBase is Test {
         bytes memory init = abi.encodeCall(IWalletRegistry.initialize, (owner, IProofVerifier(address(proofVerifier))));
         address registryImpl = deployCode("WalletRegistry.sol:WalletRegistry");
         vm.prank(owner);
-        registry = IWalletRegistry(names.deploy("WalletRegistry", _proxyCode(registryImpl, init)));
+        registry = IWalletRegistry(names.deploy("libid.WalletRegistry", _proxyCode(registryImpl, init)));
         address factoryImpl = _factoryImpl();
         vm.prank(owner);
         factory = IWalletFactory(
-            names.deploy("WalletFactory", _proxyCode(factoryImpl, abi.encodeCall(IWalletFactory.initialize, (owner))))
+            names.deploy(
+                "libid.WalletFactory", _proxyCode(factoryImpl, abi.encodeCall(IWalletFactory.initialize, (owner)))
+            )
         );
 
         vm.prank(owner);

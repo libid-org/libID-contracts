@@ -82,10 +82,10 @@ The registry takes a wallet's word for what it links. So every release also:
 Each constructor takes the address of what it calls, so the order is:
 
 1. `WalletRegistry()`, the implementation, then its proxy under the
-   `LibidFactory` name `"WalletRegistry"`, initialized with its owner and the
-   Proof Verifier.
+   `LibidFactory` name `"libid.WalletRegistry"`, initialized with its owner
+   and the Proof Verifier.
 2. `WalletFactory(registryProxy)`, the implementation, then its proxy under
-   the name `"WalletFactory"`, initialized with its owner.
+   the name `"libid.WalletFactory"`, initialized with its owner.
 3. `IdentityAdmin` and `SessionRules`.
 4. `WebWallet(factoryProxy, registryProxy, 1, identityAdmin, sessionRules)`.
 5. `factory.publish(webWallet)`, by the owner.
