@@ -128,9 +128,9 @@ contract ObservingPayee {
         ESCROW.deposit{value: msg.value}(CeremonyProfile.PLATFORM_X, handleNode, NATIVE, msg.value);
     }
 
-    function take(bytes calldata data) external {
+    function take(bytes calldata data) external payable {
         call_ = data;
-        (bool ok,) = address(ESCROW).call(data);
+        (bool ok,) = address(ESCROW).call{value: msg.value}(data);
         require(ok, "the payout failed");
     }
 
@@ -555,6 +555,23 @@ contract HandleEscrowTest is PrivacyScan, EscrowHelpers {
         vm.stopPrank();
         assertEq(treasury.balance, 2 * FEE);
         assertEq(address(escrow).balance, escrow.escrowed(aliceNode, NATIVE));
+    }
+
+    /// The deposit is on the books before the fee leaves, and the guard refuses a second from inside.
+    function test_aSourceDepositSettlesBeforeTheFeeAndTheGuardRefusesReentry() public {
+        ObservingPayee payee = new ObservingPayee(escrow, aliceNode);
+        _setSourceFee();
+        vm.prank(owner);
+        escrow.setSourceFeeRecipient(address(payee));
+
+        payee.take{value: 1 ether + FEE}(
+            abi.encodeCall(HandleEscrow.depositWithSource, (X, aliceNode, NATIVE, 1 ether, X, POST))
+        );
+        assertEq(payee.heldDuringPayout(), 1 ether);
+        assertEq(payee.refundableDuringPayout(), 1 ether);
+        assertEq(payee.reentryError(), abi.encodeWithSelector(ReentrancyGuard.ReentrancyGuardReentrantCall.selector));
+        assertEq(address(payee).balance, FEE);
+        assertEq(address(escrow).balance, 1 ether);
     }
 
     /// Deposits without a source pay no fee, whichever function made them, nor does a source
