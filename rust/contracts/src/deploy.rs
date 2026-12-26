@@ -325,7 +325,7 @@ pub async fn upgrade_uups<P: Provider>(
 /// [`deploy_contract_from`]).
 #[expect(
     clippy::too_many_arguments,
-    reason = "each says one thing of one deploy"
+    reason = "what is deployed, where it must land, and who sends it"
 )]
 pub(crate) async fn deploy_via_create2<P: Provider>(
     provider: &P,
