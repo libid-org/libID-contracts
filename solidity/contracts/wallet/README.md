@@ -652,6 +652,13 @@ wallet can send it.
 - A login that moves a person to a new wallet carries `bind-identity`, never
   `bind-wallet`. Until it lands, `walletFor` is still the old wallet, which
   could copy the proof and take the handle and its escrow.
+- The same goes for a link: `bind-identity`, never `bind-wallet`. When the
+  entry is another wallet, the link is refused, and that wallet could take the
+  handle and its escrow. When there is no entry, so could anyone with an unused
+  login of the identity: it opens the wallet at salt 0.
+- A removal carries no bind for the wallet it names, under either domain. Until
+  it lands, the sessions it ends could bind the handle and claim its escrow.
+  Bind with a second login, once the removal has landed.
 - The proof must name the registry `IdentityRegistry` is set to
   (`WrongWalletRegistry`). Before `setWalletRegistry` no such proof binds.
 - A list carries one bind entry, under either domain, not both
