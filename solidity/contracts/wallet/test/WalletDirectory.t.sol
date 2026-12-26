@@ -483,12 +483,19 @@ contract WalletDirectoryTest is WalletSuite {
         }
     }
 
-    /// A factory wallet's answer, all cold, needs less than half the 200,000 gas the registry gives it, also at
+    /// The registry gives a factory wallet's answer 200,000 gas. All cold, it needs less than half of that, also at
     /// Monad's prices: 10,100 for an account and 8,100 for a page of slots, against 2,600 and 2,100 for a slot here.
     /// Each slot counts as a page of its own.
     function test_theGenesisAnswerNeedsLittleGas() public {
         address w = _claim();
         bytes memory call = abi.encodeCall(IIdentityAdmin.genesisIdentity, ());
+        uint64 limit = 200_000;
+        bytes memory payload = _payload(X, ALICE, RELEASE, _txData(w, relayer, "", 0));
+        vm.expectCall(w, 0, limit, call);
+        vm.prank(relayer);
+        vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.ReleaseRefused.selector, w));
+        registry.release(X, V1, payload);
+
         _coolWallet(w, impl1);
         vm.startStateDiffRecording();
         uint256 used = gasleft();
@@ -501,7 +508,7 @@ contract WalletDirectoryTest is WalletSuite {
             slots += accounts[i].storageAccesses.length;
         }
         assertGt(used, accounts.length * 2_600 + slots * 2_100, "not cold");
-        assertLt(used + accounts.length * (10_100 - 2_600) + slots * (8_100 - 2_100), 100_000, "too dear");
+        assertLt(used + accounts.length * (10_100 - 2_600) + slots * (8_100 - 2_100), limit / 2, "too dear");
     }
 
     // ─── Validation ─────────────────────────────────────────────────
