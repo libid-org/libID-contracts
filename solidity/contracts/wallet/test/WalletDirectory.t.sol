@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {PackedUserOperation} from "@openzeppelin/contracts/interfaces/IERC4337.sol";
 import {Execution} from "@openzeppelin/contracts/interfaces/draft-IERC7579.sol";
+import {Vm} from "forge-std/Vm.sol";
 
 import {IOperationLists} from "../../ceremony/IOperationLists.sol";
 import {IWalletRegistry} from "../IWalletRegistry.sol";
@@ -375,14 +376,15 @@ contract WalletDirectoryTest is WalletSuite {
             vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.UnknownOperationDomain.selector, RELEASE));
             s.spend(registry, RELEASE, X, payload, relayer);
             vm.prank(relayer);
-            registry.release{gas: 10_000_000}(X, V1, payload);
+            // One that burns its gas, or returns all it can, costs no more than the registry's limit for the answer.
+            registry.release{gas: 400_000}(X, V1, payload);
             assertTrue(registry.spentDigests(_digestOf(payload)), "digest unspent");
             assertEq(registry.walletFor(X, ALICE), own, "not released");
         }
         _login(own, X, _unnamed(X, ALICE, ALICE_PK), ALICE_PK);
     }
 
-    /// A factory wallet's entry is not released, its genesis or another identity's, at any gas: its own removal by
+    /// A factory wallet's entry is not released, its genesis or another identity's: its own removal by
     /// login also kills the sessions. Nor is a missing entry, nor by a login that names another wallet or a key, or
     /// is not newer than the link; and no older link follows the release.
     function test_releaseRefusals() public {
@@ -423,14 +425,70 @@ contract WalletDirectoryTest is WalletSuite {
             vm.prank(relayer);
             vm.expectRevert(abi.encodeWithSelector(IWalletRegistry.ReleaseRefused.selector, w));
             registry.release(platformId, V1, payload);
-            for (uint256 gas = 20_000; gas < 600_000; gas += 5_000) {
-                vm.prank(relayer);
-                (bool ok,) =
-                    address(registry).call{gas: gas}(abi.encodeCall(registry.release, (platformId, V1, payload)));
-                assertFalse(ok, "released with little gas");
-            }
             assertEq(registry.walletFor(platformId, idNode), w, "the entry");
         }
+    }
+
+    /// `w` and the contracts it runs, cold.
+    function _coolWallet(address w, address impl) internal {
+        vm.cool(w);
+        vm.cool(impl);
+        vm.cool(identityAdmin);
+        vm.cool(address(factory));
+        vm.cool(address(registry));
+    }
+
+    /// No gas limit makes the registry take a factory wallet for another contract, under either release: a release
+    /// runs out of gas or is refused, and is refused from some limit on.
+    function test_noGasLimitReleasesAFactoryWallet() public {
+        address w = _claim();
+        _link(w, GOOGLE, CAROL, "", _admin());
+        _neverReleased(w, impl1);
+        address impl2 = _publish(2);
+        _rootW(w, abi.encodeCall(IIdentityAdmin.bump, (2)));
+        _neverReleased(w, impl2);
+    }
+
+    function _neverReleased(address w, address impl) internal {
+        bytes memory refused = abi.encodeWithSelector(IWalletRegistry.ReleaseRefused.selector, w);
+        for (uint256 i; i < 2; ++i) {
+            (bytes32 platformId, bytes32 idNode) = i == 0 ? (X, ALICE) : (GOOGLE, CAROL);
+            bytes memory payload = _payload(platformId, idNode, RELEASE, _txData(w, relayer, "", 0));
+            _mockVerify(platformId, payload);
+            bytes memory call = abi.encodeCall(registry.release, (platformId, V1, payload));
+            uint256 least;
+            // In small steps up to the first refusal, in larger ones past the registry's own limit for the answer.
+            for (uint256 gas = 20_000; gas < 30_000_000; gas += least == 0 ? 50 : gas < 350_000 ? 1_000 : gas / 2) {
+                _coolWallet(w, impl);
+                vm.prank(relayer);
+                (bool ok, bytes memory err) = address(registry).call{gas: gas}(call);
+                assertFalse(ok, "released a factory wallet");
+                if (least == 0 && err.length != 0) least = gas;
+                if (least != 0) assertEq(err, refused, "another error");
+            }
+            assertTrue(least != 0 && least < 250_000, "never refused");
+        }
+    }
+
+    /// A factory wallet's answer, all cold, needs less than half the 200,000 gas the registry gives it, also at
+    /// Monad's prices: 10,100 for an account and 8,100 for a page of slots, against 2,600 and 2,100 for a slot here.
+    /// Each slot counts as a page of its own.
+    function test_theGenesisAnswerNeedsLittleGas() public {
+        address w = _claim();
+        bytes memory call = abi.encodeCall(IIdentityAdmin.genesisIdentity, ());
+        _coolWallet(w, impl1);
+        vm.startStateDiffRecording();
+        uint256 used = gasleft();
+        (bool ok, bytes memory answer) = w.staticcall(call);
+        used -= gasleft();
+        Vm.AccountAccess[] memory accounts = vm.stopAndReturnStateDiff();
+        assertTrue(ok && answer.length == 96, "no answer");
+        uint256 slots;
+        for (uint256 i; i < accounts.length; ++i) {
+            slots += accounts[i].storageAccesses.length;
+        }
+        assertGt(used, accounts.length * 2_600 + slots * 2_100, "not cold");
+        assertLt(used + accounts.length * (10_100 - 2_600) + slots * (8_100 - 2_100), 100_000, "too dear");
     }
 
     // ─── Validation ─────────────────────────────────────────────────

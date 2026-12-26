@@ -60,8 +60,14 @@ Code that outlives a release calls these, so every release keeps them:
 - `IWalletFactory.release(uint64)`. A bump reads it.
 - `IWalletRegistry.check`, its selector and the `Checked` layout, and
   `IWalletRegistry.forget`, its selector. Every release calls them.
-- `genesisIdentity()`, its selector and its three-word answer. The registry
-  reads it to tell a factory wallet.
+- `genesisIdentity()`, its selector, its three-word answer, and that the
+  answer takes at most 200,000 gas, all cold, at the prices of every chain it
+  runs on. The registry reads it to tell a factory wallet and gives it no
+  more. A wallet that needs more counts as another contract, whatever the gas
+  limit of the transaction: `release` takes its identities off it. The answer
+  takes about 18,000 gas at Ethereum's prices and up to 63,000 at Monad's,
+  which charges 10,100 for a cold account and 8,100 for a cold page of slots.
+  Check it again when a chain raises these prices.
 - `reset(bytes)`. The forwarder routes that selector.
 - `VERSION()` and `runDataSteps(uint64)` on a release. The bump running in
   the old release calls them on the new one. `publish` also reads

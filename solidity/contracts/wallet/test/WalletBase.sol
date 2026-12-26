@@ -227,6 +227,15 @@ abstract contract WalletBase is Test {
         );
     }
 
+    /// The stub answers `payload` as before, but writes nothing: its writes are none of the wallet's gas.
+    function _mockVerify(bytes32 platformId, bytes memory payload) internal {
+        StubPlatformVerifier stub = _stub(platformId);
+        uint256 state = vm.snapshotState();
+        IPlatformVerifier.VerifiedClaim memory claimed = stub.verify(payload);
+        vm.revertToState(state);
+        vm.mockCall(address(stub), abi.encodeCall(stub.verify, (payload)), abi.encode(claimed));
+    }
+
     function _stub(bytes32 platformId) internal view virtual returns (StubPlatformVerifier) {
         return platformId == GITHUB ? githubStub : xStub;
     }

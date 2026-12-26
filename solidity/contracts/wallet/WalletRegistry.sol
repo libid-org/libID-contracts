@@ -43,6 +43,10 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
     bytes32 private constant WALLET_REGISTRY_STORAGE =
         0x1b521e190b50a237bb32c639281068a3635ba26df4c62304b1a25b9f79aaa000;
 
+    /// The most gas a contract gets to answer `genesisIdentity`. No release of the wallet may need more, all cold, at
+    /// any chain's prices.
+    uint256 private constant GENESIS_GAS = 200_000;
+
     /// @custom:oz-upgrades-unsafe-allow constructor
     constructor() {
         _disableInitializers();
@@ -200,9 +204,14 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
     }
 
     /// The identity the factory deployed the wallet at `w` for; zero when it deployed none there.
-    /// @dev `w` may be any contract, so an answer of another size is never copied.
+    /// @dev `w` may be any contract, so its gas is limited and an answer of another size is never copied. When too
+    ///      little gas stops a wallet's answer, the 64th left here stops this call too.
     function _genesisOf(address w) private view returns (bytes32) {
-        bool answered = LowLevelCall.staticcallNoReturn(w, abi.encodeCall(IIdentityAdmin.genesisIdentity, ()));
+        bytes memory data = abi.encodeCall(IIdentityAdmin.genesisIdentity, ());
+        bool answered;
+        assembly ("memory-safe") {
+            answered := staticcall(GENESIS_GAS, w, add(data, 0x20), mload(data), 0, 0)
+        }
         if (!answered || LowLevelCall.returnDataSize() != 96) return 0;
         (bytes32 platformId, bytes32 idNode, uint256 salt) =
             abi.decode(LowLevelCall.returnData(), (bytes32, bytes32, uint256));
