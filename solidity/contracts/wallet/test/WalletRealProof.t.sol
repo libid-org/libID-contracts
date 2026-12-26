@@ -129,7 +129,8 @@ contract WalletRealProofTest is WalletBase {
         vm.prank(owner);
         identities.setWalletRegistry(address(registry));
         bytes memory login = abi.encode(vm.getChainId(), address(0), address(0), _key(ALICE_PK), _ph(_admin()));
-        bytes memory entries = operationList(identities.WALLET_BIND_DOMAIN(), abi.encode(registry), ADD, login);
+        bytes memory bind = abi.encode(vm.getChainId(), registry);
+        bytes memory entries = operationList(identities.WALLET_BIND_DOMAIN(), bind, ADD, login);
         address w = registry.walletFor(X, idNode);
         _onboard(w, _realOnboarding(w, entries), "createAndExecute onboarding(real X proof, naming no wallet)");
     }

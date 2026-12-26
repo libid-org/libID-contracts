@@ -651,8 +651,8 @@ the proven identity, and only that wallet can send it.
 - One proof binds on each chain it has an entry for, once there. On any other
   chain it is refused (`WrongChain`, or `NoOwnOperation` for a list).
 - A login that moves a person to a new wallet carries `bind-identity`, never
-  `bind-wallet` for that chain. Until it lands, `walletFor` is still the old
-  wallet, which could copy the proof and take the handle and its escrow.
+  `bind-wallet` for the same chain. Until it lands, `walletFor` is still the
+  old wallet, which could copy the proof and take the handle and its escrow.
 - The same goes for a link: `bind-identity`, never `bind-wallet`. When the
   entry is another wallet, the link is refused, and that wallet could take the
   handle and its escrow. When there is no entry, so could anyone with an unused
@@ -668,13 +668,14 @@ the proven identity, and only that wallet can send it.
   here, and there the list is refused.
 
 An app checks `walletFor` after the login as
-[above](#a-login-that-names-no-wallet), before the payload leaves it: at a
-stranger's wallet this entry also gives away the handle and its escrow. It
-then reads `idBinding(idNode)` and `walletRegistry()`. When
-the id is held elsewhere, or the chain has no wallet registry set, it leaves
-the bind and the escrow claim out of the batch. Otherwise the whole batch
-reverts. None is set when `walletRegistry()` is zero, or reverts: an
-`IdentityRegistry` that was not upgraded has no such function.
+[above](#a-login-that-names-no-wallet), on every chain the proof has an entry
+for, before the payload leaves it for the first time: at a stranger's wallet
+this entry also gives away the handle and its escrow. It then reads
+`idBinding(idNode)` and `walletRegistry()`. When the id is held elsewhere, or
+the chain has no wallet registry set, it leaves the bind and the escrow claim
+out of the batch. Otherwise the whole batch reverts. None is set when
+`walletRegistry()` is zero, or reverts: an `IdentityRegistry` that was not
+upgraded has no such function.
 
 ### App lists
 
