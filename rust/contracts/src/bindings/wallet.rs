@@ -175,15 +175,17 @@ mod signed {
     }
 }
 
-/// `IWalletCore.Authorization`, which no external's ABI carries.
-/// [`encode_authorization`] makes it a signature.
+/// `IWalletCore.Authorization`, which no external's ABI carries. Its
+/// [`SolValue::abi_encode`] is a UserOperation's signature, the inner
+/// signature of an ERC-1271 check (at 0), and the last field of
+/// [`ExecuteMessage::authorized_data`].
 pub use signed::Authorization;
 /// `IWalletCore.CallProof`.
 pub use signed::CallProof;
 /// The EIP-712 `Execute` type of an `AUTHORIZED_MODE` batch. Build messages
 /// with [`ExecuteMessage`], which sets `mode`.
 pub use signed::Execute;
-/// One call of an ERC-7579 batch.
+/// One call of a [`Batch`].
 pub use signed::Execution;
 /// `IWalletCore.SessionSignature`.
 pub use signed::SessionSignature;
@@ -236,28 +238,27 @@ pub fn below_quorum_hash(hash: B256, at: U48, governing_key: &[u8]) -> B256 {
     keccak256((hash, at, keccak256(governing_key)).abi_encode_params())
 }
 
-/// `abi.encode(authorization)`: a UserOperation's signature, the inner
-/// signature of an ERC-1271 check (at 0), and the last field of
-/// [`ExecuteMessage::authorized_data`].
-pub fn encode_authorization(authorization: &Authorization) -> Bytes {
-    authorization.abi_encode().into()
-}
+/// An ERC-7579 batch: the calls of [`ExecuteMessage::execution_calldata`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Batch(pub Vec<Execution>);
 
-/// `abi.encode(executions)`: an ERC-7579 batch, the wallet's canonical form.
-pub fn encode_executions(executions: &[Execution]) -> Bytes {
-    executions.abi_encode().into()
-}
-
-/// The batch `data` encodes, refused unless it is [`encode_executions`] of
-/// it byte for byte: the wallet runs no other form (`NoncanonicalBatch`).
-pub fn decode_executions(data: &[u8]) -> Result<Vec<Execution>> {
-    let executions = Vec::<Execution>::abi_decode(data).map_err(Error::abi)?;
-    if encode_executions(&executions)[..] != *data {
-        return Err(Error::Abi {
-            detail: "the batch does not re-encode to the bytes given".into(),
-        });
+impl Batch {
+    /// `abi.encode(executions)`, the wallet's canonical form.
+    pub fn encode(&self) -> Bytes {
+        self.0.abi_encode().into()
     }
-    Ok(executions)
+
+    /// The batch `data` encodes, refused unless it is [`Self::encode`] of it
+    /// byte for byte: the wallet runs no other form (`NoncanonicalBatch`).
+    pub fn decode(data: &[u8]) -> Result<Self> {
+        let batch = Self(Vec::abi_decode(data).map_err(Error::abi)?);
+        if batch.encode()[..] != *data {
+            return Err(Error::Abi {
+                detail: "the batch does not re-encode to the bytes given".into(),
+            });
+        }
+        Ok(batch)
+    }
 }
 
 /// `AUTHORIZED_MODE` of `wallet/IWebWallet.sol`: the batch call type, the
@@ -362,7 +363,7 @@ pub fn user_operation_digest(
 /// `mode`, which is always [`AUTHORIZED_MODE`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExecuteMessage {
-    /// The ERC-7579 batch: `abi.encode(Execution[])`.
+    /// The ERC-7579 batch: [`Batch::encode`].
     pub execution_calldata: Bytes,
     /// The `msg.value` the batch must be sent with.
     pub value: U256,
@@ -429,7 +430,7 @@ impl ExecuteMessage {
             self.value,
             self.deadline,
             self.call_gas.clone(),
-            encode_authorization(&authorization),
+            Bytes::from(authorization.abi_encode()),
         )
             .abi_encode_params()
             .into()
@@ -637,13 +638,14 @@ mod tests {
         };
         let data = execute.authorized_data(authorization.clone());
         assert_eq!(keccak256(&data), v.data_hash);
-        let encoded = encode_authorization(&Authorization {
+        let encoded = Authorization {
             signatures: authorization.signatures,
             at: execute.at,
             calls: authorization.calls,
             domainProof: authorization.domain_proof,
             paymasterProof: authorization.paymaster_proof,
-        });
+        }
+        .abi_encode();
         assert_eq!(keccak256(&encoded), v.authorization_hash);
 
         assert_eq!(wallet_salt(v.epoch, v.root_epoch), v.salt);

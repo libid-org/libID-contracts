@@ -192,17 +192,16 @@ Other entry points:
   `HandleEscrow`).
 - `bindings::wallet` — `IWebWallet`, the whole ABI of a wallet, and what its
   signers sign: `ExecuteMessage`, `user_operation_digest`,
-  `below_quorum_hash`, `encode_authorization` (a UserOperation's signature
-  and ERC-1271's inner signature, with no prefix), and
-  `Policy::policy_hash` with `Rules::sort_allowances`; the link
+  `below_quorum_hash`, `Authorization`, whose `SolValue::abi_encode` is a
+  UserOperation's signature and ERC-1271's inner signature, with no prefix,
+  and `Policy::policy_hash` with `Rules::sort_allowances`; the link
   and login operation domains (`LINK_IDENTITY_DOMAIN`, `ADD_SESSION_DOMAIN`,
   `REMOVE_SESSIONS_DOMAIN`, and `RELEASE_IDENTITY_DOMAIN` for
   `WalletRegistry.release`) and the `transaction_data` their proofs commit,
   naming the submitter that calls the wallet with them; a login with a key and
   two zero addresses goes to the wallet `WalletRegistry.walletFor` gives.
-  `encode_executions`
-  and `decode_executions` are the ERC-7579 batch codec; the decoder refuses
-  a batch the wallet would refuse as non-canonical.
+  `Batch::encode` and `Batch::decode` are the ERC-7579 batch codec; the
+  decoder refuses a batch the wallet would refuse as non-canonical.
   `ExecuteMessage::from_authorized_data` decodes `data` and refuses it
   unless it is `authorized_data` of the result byte for byte.
 - `gas::WalletGas` — what a simulation of a batch with dummy signatures
@@ -261,7 +260,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect_http("https://rpc.example.org".parse()?);
     let (wallet, entry_point, chain_id): (Address, Address, u64) = todo!();
     let session: PrivateKeySigner = todo!();
-    // An ERC-7579 batch: `abi.encode(Execution[])`.
+    // An ERC-7579 batch: `Batch(calls).encode()`.
     let execution_calldata: Bytes = todo!();
 
     let account = IWebWallet::new(wallet, &provider);

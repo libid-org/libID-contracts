@@ -24,7 +24,7 @@ use libid_contracts::{
 const FEE: U256 = U256::from_limbs([10_000_000_000_000_000, 0, 0, 0]);
 
 /// The README's onboarding batch, its calldata opaque: link, bind, claim, refund.
-fn readme_batch() -> Vec<Execution> {
+fn readme_batch() -> Batch {
     let call = |target: u8, value, data: Vec<u8>| Execution {
         target: Address::repeat_byte(target),
         value,
@@ -32,22 +32,22 @@ fn readme_batch() -> Vec<Execution> {
     };
     let mut link = vec![0xa1, 0xb2, 0xc3, 0xd4];
     link.extend([1; 36]);
-    vec![
+    Batch(vec![
         call(0x11, FEE, link),
         call(0x22, U256::ZERO, vec![0xde, 0xad, 0xbe, 0xef]),
         call(0x33, U256::ZERO, vec![0x55; 64]),
         call(0x44, FEE, vec![]),
-    ]
+    ])
 }
 
 #[test]
 fn the_readme_batch_round_trips_and_a_noncanonical_batch_is_refused() {
-    let encoded = encode_executions(&readme_batch());
+    let encoded = readme_batch().encode();
     // cast keccak $(cast abi-encode "f((address,uint256,bytes)[])" <the batch>)
     let cast =
         b256!("0x745146e5c47ae9d9704d0c7e4f80457534d10b87b443a2a7f3389460201f600e");
     assert_eq!(keccak256(&encoded), cast);
-    let decoded = decode_executions(&encoded).expect("canonical");
+    let decoded = Batch::decode(&encoded).expect("canonical");
     assert_eq!(decoded, readme_batch());
 
     // The wallet refuses all: the first three decode leniently (cast) to the
@@ -62,7 +62,7 @@ fn the_readme_batch_round_trips_and_a_noncanonical_batch_is_refused() {
     dirty[192] = 1; // the high byte of the first call's target word
     let cut = canonical[..canonical.len() - 1].to_vec();
     for bad in [trailing, moved, dirty, cut] {
-        assert!(decode_executions(&bad).is_err());
+        assert!(Batch::decode(&bad).is_err());
     }
 }
 
@@ -72,7 +72,7 @@ fn the_readme_batch_round_trips_and_a_noncanonical_batch_is_refused() {
 #[test]
 fn authorized_data_round_trips_and_noncanonical_data_is_refused() {
     let message = ExecuteMessage {
-        execution_calldata: encode_executions(&readme_batch()),
+        execution_calldata: readme_batch().encode(),
         value: FEE,
         at: U48::from(1_800_000_000u64),
         nonce: U256::ZERO,
@@ -383,11 +383,12 @@ async fn dummy_and_signed(passkey_first: bool) -> (u64, u64) {
     let entry_point = IEntryPoint::new(stack.entry_point, &provider);
     let nonce = entry_point.getNonce(wallet, DIRECT_NONCE_KEY);
     let message = ExecuteMessage {
-        execution_calldata: encode_executions(&[Execution {
+        execution_calldata: Batch(vec![Execution {
             target: Address::repeat_byte(0x44),
             value: U256::ZERO,
             callData: Bytes::new(),
-        }]),
+        }])
+        .encode(),
         value: U256::ZERO,
         at: U48::ZERO,
         nonce: nonce.call().await.unwrap(),
