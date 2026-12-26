@@ -13,7 +13,8 @@ categories = ["cryptography::cryptocurrencies"]
 include = ["src/**", "artifacts/**", "artifacts-testing/**", "abi/**", "README.md"]
 
 [features]
-# Embeds `StubPlatformVerifier` and exposes `testing`, for consumers' tests.
+# Embeds `StubPlatformVerifier` and `ERC7913WebAuthnVerifier` and exposes
+# `testing`, for consumers' tests.
 testing = []
 
 [dependencies]
@@ -29,16 +30,23 @@ alloy = { version = "2", features = [
 include_dir = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The wallet gas snapshot's decimal strings; alloy already brings it.
+serde_with = { version = "3", default-features = false, features = ["macros"] }
 thiserror = "2"
 # `Layer` and `Service` of the `landed` client layer; alloy already brings it.
 tower = { version = "0.5", default-features = false }
 
 [dev-dependencies]
 alloy = { version = "2", features = [
+    "json-rpc",
     "node-bindings",
     "provider-anvil-api",
     "signer-local",
 ] }
+# A passkey's assertion, for the wallet gas suite.
+base64 = "0.22"
+p256 = "0.13"
+sha2 = "0.10"
 # Path-only, so `cargo publish` drops it. Pins `PlatformVerifier::notarizes`
 # and the profile windows to the generated table.
 libid-profiles = { path = "../profiles" }

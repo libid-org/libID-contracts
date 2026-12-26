@@ -43,6 +43,19 @@ library OperationList {
         return dataAt(list, found[0]);
     }
 
+    /// @notice The entries under `domain` whose data starts with this chain's id: how many, and the last one's data.
+    /// @dev For a domain whose data commits a chain id first (REQ-CHAIN-07E), so that one list can serve several chains.
+    function ofThisChain(bytes memory list, bytes32 domain) internal view returns (uint256 count, bytes memory data) {
+        uint256[] memory found = find(list, domain);
+        for (uint256 i; i < found.length; ++i) {
+            bytes memory entry = dataAt(list, found[i]);
+            if (entry.length >= 32 && uint256(memoryWord(entry, 0)) == block.chainid) {
+                data = entry;
+                ++count;
+            }
+        }
+    }
+
     /// @notice Where each entry under `domain` starts in `list`, after checking in one pass that
     ///         `list` is exactly `abi.encode` of the entries it decodes to (REQ-CHAIN-07B).
     /// @dev Two decoders of one byte string (the consent page's and this one) must read the same

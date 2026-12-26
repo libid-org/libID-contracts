@@ -68,13 +68,24 @@ pub const COVERED: &[(&str, &str)] = &[
     // factory
     ("LibidFactory", "LibidFactory"),
     ("WTIA9", "WTIA9"),
+    // wallet
+    ("WalletRegistry", "WalletRegistry"),
+    ("WalletFactory", "WalletFactory"),
+    ("WalletProxy", "WalletProxy"),
+    ("WalletForwarder", "WalletForwarder"),
+    // wallet: a release, and the two targets it delegates to
+    ("WebWallet", "WebWallet"),
+    ("IdentityAdmin", "IdentityAdmin"),
+    ("SessionRules", "SessionRules"),
 ];
 
-/// The test stand-ins the `testing` feature embeds, as in [`COVERED`]. Keep
+/// What only the `testing` feature embeds, as in [`COVERED`]. Keep
 /// in sync with `TESTING_ARTIFACTS` in `scripts/vendor-artifacts.sh`.
 #[cfg(feature = "testing")]
-pub const TESTING_COVERED: &[(&str, &str)] =
-    &[("StubPlatformVerifier", "StubPlatformVerifier")];
+pub const TESTING_COVERED: &[(&str, &str)] = &[
+    ("StubPlatformVerifier", "StubPlatformVerifier"),
+    ("ERC7913WebAuthnVerifier", "ERC7913WebAuthnVerifier"),
+];
 
 enum Source {
     Embedded,
