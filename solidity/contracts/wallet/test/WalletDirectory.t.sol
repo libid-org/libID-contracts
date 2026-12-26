@@ -323,6 +323,19 @@ contract WalletDirectoryTest is WalletSuite {
         assertTrue(IWebWallet(w).isLinked(_identity(GOOGLE, CAROL)), "an older removal unlinked Carol");
     }
 
+    /// Logins on two devices land in either order: at the entry's own wallet only the login that set the entry has to
+    /// be older.
+    function test_anOlderLoginLandsAfterANewerOne() public {
+        address w = _claim();
+        uint64 t = 1_780_000_000;
+        _carolAt(w, LINK, "", t, 0);
+        _carolAt(w, ADD, _key(CAROL_PK), t + 10, 0);
+        _carolAt(w, ADD, _key(NEW_PK), t + 5, 0);
+        assertTrue(IWebWallet(w).sessionOf(_key(CAROL_PK)).admin, "no session of the newer login");
+        assertTrue(IWebWallet(w).sessionOf(_key(NEW_PK)).admin, "no session of the older login");
+        _carolAt(w, ADD, _key(APP_PK), t, t);
+    }
+
     /// `forget` clears only the caller's own entry, and never reverts.
     function test_onlyTheEntrysWalletForgets() public {
         address w = _claim();
