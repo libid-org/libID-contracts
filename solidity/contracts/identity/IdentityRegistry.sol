@@ -12,6 +12,7 @@ import {IOperationLists} from "../ceremony/IOperationLists.sol";
 import {IProofVerifier} from "../ceremony/IProofVerifier.sol";
 import {CeremonyProfile} from "../ceremony/CeremonyProfile.sol";
 import {OperationList} from "../ceremony/OperationList.sol";
+import {memoryWord} from "../common/MemoryWord.sol";
 import {HandleNode} from "../handles/HandleNode.sol";
 import {IHandleReveal} from "../handles/IHandleReveal.sol";
 import {IWalletRegistry} from "../wallet/IWalletRegistry.sol";
@@ -153,13 +154,14 @@ contract IdentityRegistry is
 
     /// @notice The domain of this Consumer's entry in an Operation List (REQ-COMMON-01A, REQ-PLAT-08P).
     bytes32 public constant OPERATION_DOMAIN = keccak256(bytes("libid.bind-identity"));
-    /// @notice The domain of a bind to the identity's wallet: its data names the WalletRegistry, which gives it.
+    /// @notice The domain of a bind to the identity's wallet on one chain: its data is that chain's id and the
+    ///         WalletRegistry there, which gives the wallet.
     bytes32 public constant WALLET_BIND_DOMAIN = keccak256(bytes("libid.bind-wallet"));
 
     error ZeroAddress();
     /// @dev A digest is spendable once here (REQ-COMMON-03A).
     error DigestAlreadySpent(bytes32 digest);
-    /// @dev The entry's data is not exactly `abi.encode` of one address (REQ-COMMON-01F).
+    /// @dev The entry's data is not exactly `abi.encode` of its domain's fields (REQ-COMMON-01F).
     error BadTransactionData(uint256 length);
     /// @dev Less was delivered than the verification path alone costs.
     error WrongBindValue(uint256 required, uint256 provided);
@@ -176,6 +178,8 @@ contract IdentityRegistry is
     error FeeCallRefused(address receiver);
     /// The proof names a different address than the caller.
     error NotProofTarget(address proved, address caller);
+    /// A proof under WALLET_BIND_DOMAIN is for the chain `chainId`, not this one.
+    error WrongChain(uint256 chainId);
     /// A proof under WALLET_BIND_DOMAIN names `named`, not the WalletRegistry set here.
     error WrongWalletRegistry(address expected, address named);
     /// A proof under WALLET_BIND_DOMAIN does not move an ID: `holder` has it.
@@ -299,21 +303,20 @@ contract IdentityRegistry is
 
         claimed = pv.verify{value: required}(platformId, verifierVersion, payload);
 
-        bytes32 domain = _ownDomain(claimed.operationDomain, claimed.transactionData);
-        bytes memory data = OperationList.own(claimed.operationDomain, claimed.transactionData, domain);
+        (bool toWallet, bytes memory data) = _own(claimed.operationDomain, claimed.transactionData);
 
         if (_s().spentDigests[claimed.sessionId]) {
             revert DigestAlreadySpent(claimed.sessionId);
         }
         _s().spentDigests[claimed.sessionId] = true;
 
-        if (data.length != 32) revert BadTransactionData(data.length);
-        uint256 word = abi.decode(data, (uint256));
+        if (data.length != (toWallet ? 64 : 32)) revert BadTransactionData(data.length);
+        uint256 word = uint256(memoryWord(data, data.length - 32));
         if (word >> 160 != 0) revert BadTransactionData(data.length);
         // The check above leaves only the low 160 bits set.
         // forge-lint: disable-next-line(unsafe-typecast)
         address target = address(uint160(word));
-        if (domain == WALLET_BIND_DOMAIN) target = _walletOf(platformId, claimed.idNode, target);
+        if (toWallet) target = _walletOf(platformId, claimed.idNode, uint256(memoryWord(data, 0)), target);
         if (target != msg.sender) revert NotProofTarget(target, msg.sender);
 
         if ((feeAmount == 0) != (feeReceiver == address(0))) {
@@ -344,17 +347,33 @@ contract IdentityRegistry is
         emit CeremonyBound(claimed.sessionId, msg.sender, platformId, claimed.clientIdentifier);
     }
 
-    /// @dev Which of the two bind domains the proof has its entry under; a list has one entry under both together.
-    function _ownDomain(bytes32 operationDomain, bytes memory data) private pure returns (bytes32) {
-        if (operationDomain == WALLET_BIND_DOMAIN) return WALLET_BIND_DOMAIN;
-        if (operationDomain != OperationList.DOMAIN) return OPERATION_DOMAIN;
-        if (OperationList.find(data, WALLET_BIND_DOMAIN).length == 0) return OPERATION_DOMAIN;
-        if (OperationList.find(data, OPERATION_DOMAIN).length != 0) revert IOperationLists.SeveralOwnOperations();
-        return WALLET_BIND_DOMAIN;
+    /// @dev This Consumer's data in a proof, and whether it is under WALLET_BIND_DOMAIN. A list has one entry for it:
+    ///      under OPERATION_DOMAIN, or under WALLET_BIND_DOMAIN for this chain. One for another chain is not its own.
+    function _own(bytes32 operationDomain, bytes memory transactionData)
+        private
+        view
+        returns (bool toWallet, bytes memory data)
+    {
+        if (operationDomain == WALLET_BIND_DOMAIN) return (true, transactionData);
+        if (operationDomain == OperationList.DOMAIN) {
+            uint256 count;
+            (count, data) = OperationList.ofThisChain(transactionData, WALLET_BIND_DOMAIN);
+            if (count != 0) {
+                count += OperationList.find(transactionData, OPERATION_DOMAIN).length;
+                if (count > 1) revert IOperationLists.SeveralOwnOperations();
+                return (true, data);
+            }
+        }
+        return (false, OperationList.own(operationDomain, transactionData, OPERATION_DOMAIN));
     }
 
-    /// @dev The identity's wallet, given by the registry its proof names, which must be this Consumer's.
-    function _walletOf(bytes32 platformId, bytes32 idNode, address named) private view returns (address) {
+    /// @dev The identity's wallet, given by the registry its proof names, which must be this Consumer's, on this chain.
+    function _walletOf(bytes32 platformId, bytes32 idNode, uint256 chainId, address named)
+        private
+        view
+        returns (address)
+    {
+        if (chainId != block.chainid) revert WrongChain(chainId);
         IWalletRegistry registry = _s().walletRegistry;
         if (named == address(0) || named != address(registry)) revert WrongWalletRegistry(address(registry), named);
         address holder = _s().idBindings[idNode].holder;

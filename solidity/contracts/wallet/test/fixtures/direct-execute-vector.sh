@@ -40,6 +40,9 @@ POLICY_HASH=$(cast keccak "$(cast abi-encode "f(uint48,uint48,bool,uint8,bytes32
 KEYED=$(cast abi-encode "f(uint256,address,address,bytes,bytes32)" $CHAIN $WALLET $SUBMITTER $KEY "$POLICY_HASH")
 KEYLESS=$(cast abi-encode "f(uint256,address,address,bytes,bytes32)" $CHAIN $WALLET $SUBMITTER 0x \
   0x0000000000000000000000000000000000000000000000000000000000000000)
+# An entry under libid.bind-wallet: (chainId, walletRegistry).
+REGISTRY=0x0000000000000000000000000000000000009abc
+WALLET_BIND=$(cast abi-encode "f(uint256,address)" $CHAIN $REGISTRY)
 NONE=0x0000000000000000000000000000000000000000
 UNNAMED=$(cast abi-encode "f(uint256,address,address,bytes,bytes32)" $CHAIN $NONE $NONE $KEY "$POLICY_HASH")
 BELOW=$(cast keccak "$(cast abi-encode "f(bytes32,uint48,bytes32)" "$DIGEST" $AT "$(cast keccak $KEY)")")
@@ -79,6 +82,8 @@ cat <<JSON
   "removeSessionsDomain": "$(cast keccak libid.webwallet.remove-sessions)",
   "releaseIdentityDomain": "$(cast keccak libid.webwallet.release-identity)",
   "walletBindDomain": "$(cast keccak libid.bind-wallet)",
+  "walletRegistry": "$REGISTRY",
+  "walletBindData": "$WALLET_BIND",
   "submitter": "$SUBMITTER",
   "policy": {
     "validAfter": $VALID_AFTER,

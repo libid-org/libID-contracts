@@ -193,9 +193,11 @@ const transactionData = encodeOperationList([
 
 The same payload then goes to `bind`, called by `holder`, and to the other
 Consumer, once each. Each takes its own entry; `bind` refuses a list with no
-bind entry or more than one. `bindWalletOperation(walletRegistry)` is the bind
-entry of a login that does not know the holder yet: it binds to the wallet
-`WalletRegistry.walletFor` gives for the proved identity. The first call pays the
+bind entry for its chain, or more than one.
+`bindWalletOperation(chainId, walletRegistry)` is the bind entry of a login that
+does not know the holder yet: on that chain it binds to the wallet
+`WalletRegistry.walletFor` gives for the proved identity. A list takes one for
+each chain; a `bindOperation` entry counts on every chain. The first call pays the
 Notary Fee; the second, in the same batch, pays the Proof Verifier's quote for
 the payload, zero right after the first verified it, and gets the claim the
 first verified.

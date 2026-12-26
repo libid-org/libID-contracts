@@ -19,8 +19,9 @@ import {TestNodes} from "../../identity/test/TestNodes.sol";
 import {AUTHORIZED_MODE, IIdentityAdmin, IWebWallet} from "../IWebWallet.sol";
 import {WalletBase} from "./WalletBase.sol";
 
-/// @notice `libid.bind-wallet`: a login that names the WalletRegistry binds the handle to the wallet that registry
-///         gives for the proven identity, so one login brings a newcomer the wallet, the handle and what waits for it.
+/// @notice `libid.bind-wallet`: a login that names this chain and its WalletRegistry binds the handle to the wallet that
+///         registry gives for the proven identity, so one login brings a newcomer the wallet, the handle and what waits
+///         for it.
 contract IdentityWalletBindTest is WalletBase {
     // cast keccak "libid.bind-wallet"
     bytes32 internal constant BIND_WALLET = 0x9d9d9a9d80111c2012adacfe41c36b343047224ce9be0f5bbe63572590a6280f;
@@ -58,9 +59,14 @@ contract IdentityWalletBindTest is WalletBase {
         identities.setWalletRegistry(walletRegistry);
     }
 
-    /// One proof of `(platformId, idNode)` binding under `BIND_WALLET` data `named`, on its own or in a list.
-    function _bindPayload(bytes32 platformId, bytes32 idNode, address named) internal returns (bytes memory) {
-        return _payload(platformId, idNode, BIND_WALLET, abi.encode(named));
+    /// `BIND_WALLET` data naming this chain and `walletRegistry`.
+    function _named(address walletRegistry) internal view returns (bytes memory) {
+        return abi.encode(vm.getChainId(), walletRegistry);
+    }
+
+    /// One proof of `(platformId, idNode)` binding under `BIND_WALLET`, for this chain and `walletRegistry`.
+    function _bindPayload(bytes32 platformId, bytes32 idNode, address walletRegistry) internal returns (bytes memory) {
+        return _payload(platformId, idNode, BIND_WALLET, _named(walletRegistry));
     }
 
     function _bind(address w, bytes32 platformId, bytes memory payload) internal {
@@ -74,6 +80,10 @@ contract IdentityWalletBindTest is WalletBase {
         identities.bindPrivately(platformId, V1, payload, 0, address(0));
     }
 
+    function _refusedInList(address w, bytes memory list, bytes4 err) internal {
+        _refused(w, X, _payload(X, ALICE, OPERATIONS, list), abi.encodeWithSelector(err));
+    }
+
     /// One login and one Notary Fee: the wallet, the handle bound to it, and the escrow's money in it.
     function test_oneLoginBringsTheWalletTheHandleAndTheMoney() public {
         _configure(address(registry));
@@ -85,7 +95,7 @@ contract IdentityWalletBindTest is WalletBase {
 
         bytes memory session = abi.encode(vm.getChainId(), address(0), address(0), _key(ALICE_PK), _ph(_admin()));
         bytes memory login =
-            _payload(X, ALICE, OPERATIONS, operationList(BIND_WALLET, abi.encode(registry), ADD, session));
+            _payload(X, ALICE, OPERATIONS, operationList(BIND_WALLET, _named(address(registry)), ADD, session));
         paid.setNodes(ALICE, handleNode);
         address[] memory tokens = new address[](1);
         tokens[0] = NATIVE_TOKEN;
@@ -152,7 +162,7 @@ contract IdentityWalletBindTest is WalletBase {
         bytes memory session = _txData(next, _key(ALICE2_PK), _ph(_admin()));
         for (uint256 i; i < 2; ++i) {
             bytes memory entries = i == 0
-                ? operationList(BIND_WALLET, abi.encode(registry), ADD, session)
+                ? operationList(BIND_WALLET, _named(address(registry)), ADD, session)
                 : operationList(BIND, abi.encode(next), ADD, session);
             bytes memory login = _payload(X, ALICE, OPERATIONS, entries);
             bytes memory calls = _two(
@@ -186,9 +196,6 @@ contract IdentityWalletBindTest is WalletBase {
     /// The proof names the registry this one is set to; unset, no proof under the domain binds.
     function test_theProofNamesTheConfiguredRegistry() public {
         assertEq(identities.WALLET_BIND_DOMAIN(), BIND_WALLET, "the domain");
-        // The Rust and TypeScript constants' tests read it here too.
-        string memory vector = vm.readFile("contracts/wallet/test/fixtures/direct-execute-vector.json");
-        assertEq(vm.parseJsonBytes32(vector, ".walletBindDomain"), BIND_WALLET, "the vector's domain");
         address w = _claim();
         bytes memory payload = _bindPayload(X, ALICE, address(registry));
         address none = address(0);
@@ -211,31 +218,117 @@ contract IdentityWalletBindTest is WalletBase {
             _bindPayload(X, ALICE, mallory),
             abi.encodeWithSelector(IdentityRegistry.WrongWalletRegistry.selector, address(registry), mallory)
         );
-        _refused(
-            w,
-            X,
-            _payload(X, ALICE, BIND_WALLET, abi.encode(registry, w)),
-            abi.encodeWithSelector(IdentityRegistry.BadTransactionData.selector, 64)
-        );
         _bind(w, X, payload);
     }
 
-    /// A list carries one bind entry under the two domains together.
+    /// The data the Rust and TypeScript builders' tests expect binds on the chain it names.
+    function test_theBuildersVectorBinds() public {
+        string memory vector = vm.readFile("contracts/wallet/test/fixtures/direct-execute-vector.json");
+        assertEq(vm.parseJsonBytes32(vector, ".walletBindDomain"), BIND_WALLET, "the vector's domain");
+        address named = vm.parseJsonAddress(vector, ".walletRegistry");
+        address w = makeAddr("wallet");
+        _configure(named);
+        vm.mockCall(named, abi.encodeCall(registry.walletFor, (X, ALICE)), abi.encode(w));
+        vm.chainId(vm.parseJsonUint(vector, ".chainId"));
+        _bind(w, X, _payload(X, ALICE, BIND_WALLET, vm.parseJsonBytes(vector, ".walletBindData")));
+        assertEq(identities.resolveId(ALICE), w, "not bound");
+    }
+
+    // ─── The chain ──────────────────────────────────────────────────
+
+    /// A proof for one chain is refused on another, also where the registry and the wallet have the same address.
+    function test_aProofForOneChainIsRefusedOnAnother() public {
+        _configure(address(registry));
+        address w = _claim();
+        uint256 here = vm.getChainId();
+        bytes memory single = _bindPayload(X, ALICE, address(registry));
+        bytes memory list = _payload(X, ALICE, OPERATIONS, operationList(BIND_WALLET, _named(address(registry))));
+        // The low 64 bits are this chain's in the last two.
+        uint256[3] memory others = [here + 1, here + (1 << 64), here + (1 << 255)];
+        for (uint256 i; i < others.length; ++i) {
+            bytes memory data = abi.encode(others[i], registry);
+            bytes memory wrong = abi.encodeWithSelector(IdentityRegistry.WrongChain.selector, others[i]);
+            _refused(w, X, _payload(X, ALICE, BIND_WALLET, data), wrong);
+            _refusedInList(w, operationList(BIND_WALLET, data), IOperationLists.NoOwnOperation.selector);
+        }
+        vm.chainId(here + 1);
+        _refused(w, X, single, abi.encodeWithSelector(IdentityRegistry.WrongChain.selector, here));
+        _refused(w, X, list, abi.encodeWithSelector(IOperationLists.NoOwnOperation.selector));
+        vm.chainId(here);
+        _bind(w, X, single);
+        xStub.setObservedAt(xStub.observedAt() + 1);
+        _bind(w, X, list);
+    }
+
+    /// One login binds on each chain its list names, in either order; a third chain takes no entry of it.
+    function test_oneLoginBindsOnEachChainItNames() public {
+        _configure(address(registry));
+        address w = _claim();
+        uint256 here = vm.getChainId();
+        bytes memory list =
+            operationList(BIND_WALLET, abi.encode(here, registry), BIND_WALLET, abi.encode(here + 1, registry));
+        bytes memory payload = _payload(X, ALICE, OPERATIONS, list);
+        uint256 fresh = vm.snapshotState();
+        for (uint256 i; i < 2; ++i) {
+            vm.revertToState(fresh);
+            vm.chainId(here + i);
+            _bind(w, X, payload);
+            assertEq(identities.resolveId(ALICE), w, "not bound on a chain the list names");
+        }
+        vm.revertToState(fresh);
+        vm.chainId(here + 2);
+        _refused(w, X, payload, abi.encodeWithSelector(IOperationLists.NoOwnOperation.selector));
+    }
+
+    /// A `bind-identity` entry names no chain: beside a `BIND_WALLET` entry for another chain it binds here, and there
+    /// the list is refused.
+    function test_aBindIdentityEntryCountsOnEveryChain() public {
+        _configure(address(registry));
+        address w = _claim();
+        uint256 here = vm.getChainId();
+        bytes memory list = operationList(BIND, abi.encode(w), BIND_WALLET, abi.encode(here + 1, registry));
+        vm.chainId(here + 1);
+        _refusedInList(w, list, IOperationLists.SeveralOwnOperations.selector);
+        vm.chainId(here);
+        _bind(w, X, _payload(X, ALICE, OPERATIONS, list));
+        assertEq(identities.resolveId(ALICE), w, "not bound");
+    }
+
+    /// Data that is not exactly this chain's id and an address. In a list, only data that starts with this chain's id
+    /// is this chain's entry.
+    function test_badDataIsRefused() public {
+        _configure(address(registry));
+        address w = _claim();
+        uint256 here = vm.getChainId();
+        uint256 dirty = uint256(uint160(address(registry))) | (1 << 160);
+        bytes[7] memory data = [
+            bytes(""),
+            abi.encode(registry),
+            abi.encodePacked(uint248(here)),
+            abi.encode(here),
+            abi.encodePacked(here, uint248(uint160(address(registry)))),
+            abi.encode(here, registry, uint256(0)),
+            abi.encode(here, dirty)
+        ];
+        for (uint256 i; i < data.length; ++i) {
+            bytes memory bad = abi.encodeWithSelector(IdentityRegistry.BadTransactionData.selector, data[i].length);
+            _refused(w, X, _payload(X, ALICE, BIND_WALLET, data[i]), bad);
+            if (i < 3) _refusedInList(w, operationList(BIND_WALLET, data[i]), IOperationLists.NoOwnOperation.selector);
+            else _refused(w, X, _payload(X, ALICE, OPERATIONS, operationList(BIND_WALLET, data[i])), bad);
+        }
+    }
+
+    /// A list carries one bind entry for a chain, under the two domains together.
     function test_aListWithBothBindEntriesIsRefused() public {
         _configure(address(registry));
         address w = _claim();
-        bytes memory wallet = abi.encode(registry);
-        bytes memory list = operationList(BIND, abi.encode(w), BIND_WALLET, wallet);
-        bytes memory several = abi.encodeWithSelector(IOperationLists.SeveralOwnOperations.selector);
-        _refused(w, X, _payload(X, ALICE, OPERATIONS, list), several);
-        list = operationList(BIND_WALLET, wallet, BIND_WALLET, wallet);
-        _refused(w, X, _payload(X, ALICE, OPERATIONS, list), several);
-        _refused(
-            w,
-            X,
-            _payload(X, ALICE, OPERATIONS, operationList(ADD, hex"")),
-            abi.encodeWithSelector(IOperationLists.NoOwnOperation.selector)
-        );
+        bytes memory wallet = _named(address(registry));
+        bytes4 several = IOperationLists.SeveralOwnOperations.selector;
+        _refusedInList(w, operationList(BIND, abi.encode(w), BIND_WALLET, wallet), several);
+        _refusedInList(w, operationList(BIND_WALLET, wallet, BIND, abi.encode(w)), several);
+        _refusedInList(w, operationList(BIND_WALLET, wallet, BIND_WALLET, wallet), several);
+        _refusedInList(w, operationList(BIND_WALLET, wallet, BIND_WALLET, _named(mallory)), several);
+        _refusedInList(w, operationList(ADD, hex""), IOperationLists.NoOwnOperation.selector);
         _refused(
             w,
             X,

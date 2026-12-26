@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest'
 import {
   BIND_DOMAIN,
   bindOperation,
-  bindWalletOperation,
   encodeOperationList,
   OPERATIONS_DOMAIN,
   WALLET_BIND_DOMAIN,
@@ -43,14 +42,6 @@ describe('encodeOperationList', () => {
     expect(WALLET_BIND_DOMAIN).toBe(
       '0x9d9d9a9d80111c2012adacfe41c36b343047224ce9be0f5bbe63572590a6280f',
     )
-  })
-
-  it("a wallet bind carries the wallet registry's address", () => {
-    const registry = '0x1111111111111111111111111111111111111111'
-    expect(bindWalletOperation(registry)).toEqual({
-      domain: WALLET_BIND_DOMAIN,
-      data: bindOperation(registry).data,
-    })
   })
 
   it('a bind is a one-entry list that decodes to its account', () => {

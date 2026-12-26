@@ -42,11 +42,15 @@ export function bindOperation(account: Address): Operation {
   }
 }
 
-/// The identity registry's entry: bind the proved identity to the wallet
-/// `walletRegistry` gives for it, which calls `bind`.
-export function bindWalletOperation(walletRegistry: Address): Operation {
+/// The identity registry's entry on the chain `chainId`: bind the proved
+/// identity to the wallet `walletRegistry` gives for it there, which calls
+/// `bind`. A list takes one for each chain.
+export function bindWalletOperation(chainId: number | bigint, walletRegistry: Address): Operation {
   return {
     domain: WALLET_BIND_DOMAIN,
-    data: encodeAbiParameters(parseAbiParameters('address'), [walletRegistry]),
+    data: encodeAbiParameters(parseAbiParameters('uint256, address'), [
+      BigInt(chainId),
+      walletRegistry,
+    ]),
   }
 }

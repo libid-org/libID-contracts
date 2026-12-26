@@ -181,9 +181,10 @@ Other entry points:
   data: `vec![Operation::bind(target)].abi_encode()` under `OPERATIONS_DOMAIN`
   is a bind, beside the single form `abi.encode(target)` under `BIND_DOMAIN`;
   one list can carry other Consumers' entries beside the bind.
-  `Operation::bind_wallet(wallet_registry)`, under `WALLET_BIND_DOMAIN`, binds
-  to the wallet `WalletRegistry.walletFor` gives, where `IdentityRegistry` has
-  that registry set.
+  `Operation::bind_wallet(chain_id, wallet_registry)`, under
+  `WALLET_BIND_DOMAIN`, binds on that chain to the wallet
+  `WalletRegistry.walletFor` gives there, where `IdentityRegistry` has that
+  registry set. A list takes one for each chain.
 - `WalletRegistryError::decode` — a refused wallet link or login by name,
   from `WalletRegistry`, the same proof route, the wallet's own errors
   (`IWebWallet`: `AppNotListed`, `FirstSessionRefused`, …) and an onboarding

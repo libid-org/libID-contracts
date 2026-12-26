@@ -9,7 +9,6 @@ import {LowLevelCall} from "@openzeppelin/contracts/utils/LowLevelCall.sol";
 import {ICeremony} from "../ceremony/ICeremony.sol";
 import {IProofVerifier} from "../ceremony/IProofVerifier.sol";
 import {OperationList} from "../ceremony/OperationList.sol";
-import {memoryWord} from "../common/MemoryWord.sol";
 import {IWalletFactory} from "./IWalletFactory.sol";
 import {
     ADD_SESSION_DOMAIN,
@@ -220,17 +219,10 @@ contract WalletRegistry is IWalletRegistry, UUPSUpgradeable, Ownable2StepUpgrade
     {
         if (operationDomain == domain) return transactionData;
         if (operationDomain != OperationList.DOMAIN) revert ForeignOperationDomain(operationDomain);
-        uint256[] memory found = OperationList.find(transactionData, domain);
-        uint256 owned;
-        for (uint256 i; i < found.length; ++i) {
-            bytes memory data = OperationList.dataAt(transactionData, found[i]);
-            if (data.length >= 32 && uint256(memoryWord(data, 0)) == block.chainid) {
-                own = data;
-                ++owned;
-            }
-        }
-        if (owned == 0) revert NoOwnOperation();
-        if (owned > 1) revert SeveralOwnOperations();
+        uint256 count;
+        (count, own) = OperationList.ofThisChain(transactionData, domain);
+        if (count == 0) revert NoOwnOperation();
+        if (count > 1) revert SeveralOwnOperations();
     }
 
     /// The session key of canonical transaction data naming this chain, `expected` and `submitter`; a key commits

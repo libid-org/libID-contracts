@@ -9,6 +9,7 @@ use alloy::{
         b256,
         Address,
         B256,
+        U256,
     },
     sol_types::SolValue,
 };
@@ -53,12 +54,15 @@ impl Operation {
         }
     }
 
-    /// The identity registry's entry: bind the proved identity to the wallet
-    /// `wallet_registry` gives for it, which calls `bind`.
-    pub fn bind_wallet(wallet_registry: Address) -> Self {
+    /// The identity registry's entry on the chain `chain_id`: bind the proved
+    /// identity to the wallet `wallet_registry` gives for it there, which
+    /// calls `bind`. A list takes one for each chain.
+    pub fn bind_wallet(chain_id: u64, wallet_registry: Address) -> Self {
         Self {
             domain: WALLET_BIND_DOMAIN,
-            data: wallet_registry.abi_encode().into(),
+            data: (U256::from(chain_id), wallet_registry)
+                .abi_encode_params()
+                .into(),
         }
     }
 }
@@ -104,8 +108,5 @@ mod tests {
         assert_eq!(OPERATIONS_DOMAIN, keccak256("libid.operations"));
         assert_eq!(BIND_DOMAIN, keccak256("libid.bind-identity"));
         assert_eq!(WALLET_BIND_DOMAIN, keccak256("libid.bind-wallet"));
-        let entry = Operation::bind_wallet(Address::repeat_byte(0x11));
-        assert_eq!(entry.domain, WALLET_BIND_DOMAIN);
-        assert_eq!(entry.data, Operation::bind(Address::repeat_byte(0x11)).data);
     }
 }
