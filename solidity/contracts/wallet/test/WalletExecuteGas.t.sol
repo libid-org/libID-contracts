@@ -7,8 +7,8 @@ import {IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfac
 import {AUTHORIZED_MODE, IWebWallet} from "../IWebWallet.sol";
 import {WalletSuite} from "./WalletSuite.sol";
 
-/// @notice What one `hit()` costs on a factory wallet, by path, and a login and a link on stub proofs: a whole
-///         transaction, gas used less the refund.
+/// @notice What one `hit()` costs on a factory wallet, by path, and a login and a link on stub proofs, without the
+///         stub's writes: a whole transaction, gas used less the refund.
 contract WalletExecuteGasTest is WalletSuite {
     /// forge-config: gas.isolate = true
     function test_aUserOperationAtQuorum() public {
@@ -40,6 +40,7 @@ contract WalletExecuteGasTest is WalletSuite {
     function test_aLoginOnAUsedWallet() public {
         address w = _claim();
         bytes memory payload = _loginPayload(w, relayer, X, ALICE, _key(ALICE2_PK), _admin());
+        _mockVerify(X, payload);
         vm.prank(relayer, relayer);
         IWebWallet(w).addSessionByLogin(X, V1, payload, _admin());
         _snapshot("addSessionByLogin(stub proof), a used wallet");
@@ -51,7 +52,9 @@ contract WalletExecuteGasTest is WalletSuite {
     function test_aLink() public {
         address w = _claim();
         vm.warp(_now() + 1);
-        bytes memory data = _signed(w, _pks(ALICE_PK), _one(_linkX(w, GITHUB, BOB, "")));
+        bytes memory payload = _linkPayload(w, GITHUB, BOB, "");
+        _mockVerify(GITHUB, payload);
+        bytes memory data = _signed(w, _pks(ALICE_PK), _one(_linkWith(w, GITHUB, payload)));
         vm.prank(relayer, relayer);
         IWebWallet(w).execute(AUTHORIZED_MODE, data);
         _snapshot("AUTHORIZED batch linkIdentity(stub proof)");

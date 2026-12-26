@@ -231,12 +231,13 @@ contract WalletRealProofTest is WalletBase {
         return (gas * 64 ** frames + 63 ** frames - 1) / 63 ** frames;
     }
 
-    /// The same onboarding on a stub proof: the wallet's share of the gas, plus the stub's store of the whole payload.
+    /// The same onboarding on a stub proof, without the stub's writes: the gas beside the proof's verification.
     /// forge-config: gas.isolate = true
     function test_oneCreateAndExecuteOnboardsOnOneStubListProof() public {
         address w = factory.walletAddress(X, idNode, 0);
         bytes memory login = _txData(w, _key(ALICE_PK), _ph(_admin()));
         bytes memory list = _payload(X, idNode, OPERATIONS, operationList(BIND, abi.encode(w), ADD, login));
+        _mockVerify(X, list);
         Execution[] memory x = new Execution[](2);
         x[0] = _x(w, 0, abi.encodeCall(IIdentityAdmin.addSessionByLogin, (X, V1, list, _admin())));
         x[1] = _x(address(identities), 0, abi.encodeCall(IdentityRegistry.bindPrivately, (X, V1, list, 0, address(0))));
