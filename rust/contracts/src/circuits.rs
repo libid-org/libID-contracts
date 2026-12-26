@@ -133,10 +133,7 @@ fn is_release_version(version: &str) -> bool {
         && rc.is_none_or(numeric)
 }
 
-/// The `libid-circuits` release the vendored verifiers came from
-/// (`circuits.json`): `X.Y.Z`, or a release candidate `X.Y.Z-rc.N`.
-///
-/// Errors for an [`Artifacts::from_dir`] over a raw forge `out/`, which carries no pin.
+/// [`Artifacts::circuits_version`] of `artifacts`.
 pub fn version(artifacts: &Artifacts) -> Result<String> {
     artifacts.circuits_version()
 }
@@ -146,7 +143,10 @@ impl Artifacts {
         self.read("circuits.json")
     }
 
-    /// What [`version`] answers.
+    /// The `libid-circuits` release the vendored verifiers came from
+    /// (`circuits.json`): `X.Y.Z`, or a release candidate `X.Y.Z-rc.N`.
+    ///
+    /// Errors for an [`Self::from_dir`] over a raw forge `out/`, which carries no pin.
     pub fn circuits_version(&self) -> Result<String> {
         let version = self.circuits_pin()?.version;
         if !is_release_version(&version) {
