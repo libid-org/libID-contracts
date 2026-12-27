@@ -61,9 +61,9 @@ pnpm -C ts codegen            # -> ts/packages/contracts/src/{abis,calls}
                               #    (`pnpm -C ts build` needs them)
 ```
 
-CI's forge-build action vendors the verifiers before every build, and every
-job that compiles the crate or the package regenerates its tree, so the
-published crate and npm package carry the generated output.
+CI's forge-build action vendors the verifiers before every build. Before a release
+`scripts/crate-files.sh` lays the crate's files beside its manifest, so the published
+crate and npm package carry the generated output.
 
 ## Handle vectors
 
@@ -162,7 +162,7 @@ gh release create v0.2.0 --title "v0.2.0" --generate-notes
 ```
 
 Publishing the release triggers CI's release jobs. The publish dry-run job
-builds the release without a registry token: it vendors the artifacts, packages
+builds the release without a registry token: it lays the crate's files, packages
 the three crates and the npm tarball, and uploads them for the jobs below.
 
 1. `verify-tag`: the tag must equal the version in every manifest. The
