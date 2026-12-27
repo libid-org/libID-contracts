@@ -10,7 +10,7 @@ mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives, extra_derives(serde::Serialize, serde::Deserialize))]
         IdentityRegistry,
-        "abi/IdentityRegistry.json"
+        concat!(env!("OUT_DIR"), "/abi/IdentityRegistry.json")
     );
 }
 

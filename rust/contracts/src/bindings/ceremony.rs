@@ -8,7 +8,7 @@ mod notary_service {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         NotaryService,
-        "abi/NotaryService.json"
+        concat!(env!("OUT_DIR"), "/abi/NotaryService.json")
     );
 }
 
@@ -19,7 +19,7 @@ mod proof_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         CeremonyProofVerifier,
-        "abi/CeremonyProofVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/CeremonyProofVerifier.json")
     );
 }
 
@@ -31,7 +31,7 @@ mod jwt_roots {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         JwtRoots,
-        "abi/JwtRootsBase.json"
+        concat!(env!("OUT_DIR"), "/abi/JwtRootsBase.json")
     );
 }
 
@@ -49,7 +49,7 @@ mod i_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         IPlatformVerifier,
-        "abi/IPlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/IPlatformVerifier.json")
     );
 }
 
@@ -61,7 +61,7 @@ mod platform_verifier_base {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         PlatformVerifierBase,
-        "abi/PlatformVerifierBase.json"
+        concat!(env!("OUT_DIR"), "/abi/PlatformVerifierBase.json")
     );
 }
 
@@ -73,7 +73,7 @@ mod x_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         XPlatformVerifier,
-        "abi/XPlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/XPlatformVerifier.json")
     );
 }
 
@@ -84,7 +84,7 @@ mod github_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         GitHubPlatformVerifier,
-        "abi/GitHubPlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/GitHubPlatformVerifier.json")
     );
 }
 
@@ -95,7 +95,7 @@ mod google_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         GooglePlatformVerifier,
-        "abi/GooglePlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/GooglePlatformVerifier.json")
     );
 }
 
@@ -106,7 +106,7 @@ mod telegram_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         TelegramPlatformVerifier,
-        "abi/TelegramPlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/TelegramPlatformVerifier.json")
     );
 }
 
@@ -117,7 +117,7 @@ mod payloads {
     alloy::sol!(
         #[sol(all_derives)]
         ICeremonyPayloads,
-        "abi/ICeremonyPayloads.json"
+        concat!(env!("OUT_DIR"), "/abi/ICeremonyPayloads.json")
     );
 }
 

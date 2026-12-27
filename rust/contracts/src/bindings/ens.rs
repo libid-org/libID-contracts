@@ -5,7 +5,7 @@ mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         HandleResolver,
-        "abi/HandleResolver.json"
+        concat!(env!("OUT_DIR"), "/abi/HandleResolver.json")
     );
 }
 

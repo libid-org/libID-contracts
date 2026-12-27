@@ -5,7 +5,7 @@ mod honk_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         HonkVerifier,
-        "abi/IVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/IVerifier.json")
     );
 }
 
@@ -13,7 +13,7 @@ mod honk_verifier_errors {
     alloy::sol!(
         #[sol(all_derives)]
         IHonkVerifierErrors,
-        "abi/IHonkVerifierErrors.json"
+        concat!(env!("OUT_DIR"), "/abi/IHonkVerifierErrors.json")
     );
 }
 

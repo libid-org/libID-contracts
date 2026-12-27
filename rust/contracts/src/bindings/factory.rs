@@ -5,7 +5,7 @@ mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         LibidFactory,
-        "abi/LibidFactory.json"
+        concat!(env!("OUT_DIR"), "/abi/LibidFactory.json")
     );
 }
 

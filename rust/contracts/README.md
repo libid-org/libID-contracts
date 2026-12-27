@@ -15,10 +15,9 @@ upgrades the stack with no filesystem access at runtime. The bindings are
 `alloy::sol!` over the compiled ABIs. Every helper is generic over an alloy
 `Provider` you have already wired with a wallet.
 
-`artifacts/`, `artifacts-testing/` and `abi/` are generated from `solidity/`, not committed. After
-cloning, run `scripts/vendor-circuit-verifiers.sh` then
-`scripts/vendor-artifacts.sh`; until then `cargo build` fails at
-`include_dir!`. CI runs both before every build, test and publish.
+In the repository `build.rs` makes the artifacts and the ABIs from `solidity/` whenever a contract, forge's settings
+or the circuits' pin changed. It needs `git`, `curl`, `tar` and `forge`, and says what is missing. The published crate
+holds them ready and needs none of these.
 
 ## Example: deploy the Notary Service and the Google JWT root list
 

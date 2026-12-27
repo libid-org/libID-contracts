@@ -6,7 +6,7 @@
 //! downloads the pinned release, checks it against the digests in
 //! `solidity/contracts/circuits/circuits.json` and writes it under
 //! `solidity/contracts/circuits`. `forge build` compiles it on the legacy
-//! pipeline and `scripts/vendor-artifacts.sh` embeds it, so a consumer
+//! pipeline and `build.rs` embeds it, so a consumer
 //! deploys it from [`Artifacts::embedded`] without bb.
 //!
 //! The verifier is bb's optimized template: one contract, deployed in one

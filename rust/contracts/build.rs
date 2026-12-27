@@ -1,0 +1,374 @@
+//! Makes the files that the crate embeds, below `OUT_DIR`: `artifacts/`, `artifacts-testing/` and `abi/`.
+//!
+//! In a checkout of the repository forge compiles `solidity/` for them, in a copy below `OUT_DIR`, so the checkout stays
+//! as it is. It brings the Solidity libraries where they are missing, and the circuits' verifiers from the pinned
+//! release. The published crate holds the three folders ready, and they are copied.
+
+use std::{
+    collections::BTreeMap,
+    env,
+    error::Error,
+    fmt::{
+        self,
+        Display,
+        Formatter,
+    },
+    fs,
+    io,
+    path::{
+        Path,
+        PathBuf,
+    },
+    process::{
+        self,
+        Command,
+        Output,
+    },
+    result,
+};
+
+use serde::Deserialize;
+use serde_json::{
+    json,
+    Value,
+};
+use sha2::{
+    Digest,
+    Sha256,
+};
+
+type Result<T> = result::Result<T, Box<dyn Error>>;
+
+include!("src/covered.rs");
+
+/// The stand-ins for tests, each as `(file, contract)`.
+const TESTING: &[(&str, &str)] = &[("StubPlatformVerifier", "StubPlatformVerifier")];
+
+/// The ABIs that `src/bindings` reads, each as `(file, contract)`.
+const ABIS: &[(&str, &str)] = &[
+    ("NotaryService", "NotaryService"),
+    ("CeremonyProofVerifier", "CeremonyProofVerifier"),
+    ("JwtRootsBase", "JwtRootsBase"),
+    ("IPlatformVerifier", "IPlatformVerifier"),
+    ("PlatformVerifierBase", "PlatformVerifierBase"),
+    ("XPlatformVerifier", "XPlatformVerifier"),
+    ("GitHubPlatformVerifier", "GitHubPlatformVerifier"),
+    ("GooglePlatformVerifier", "GooglePlatformVerifier"),
+    ("TelegramPlatformVerifier", "TelegramPlatformVerifier"),
+    ("ICeremonyPayloads", "ICeremonyPayloads"),
+    // bb's verifiers share the IVerifier interface the vendor script requires.
+    ("BearerLinkHonkVerifier", "IVerifier"),
+    ("IHonkVerifierErrors", "IHonkVerifierErrors"),
+    ("IdentityRegistry", "IdentityRegistry"),
+    ("HandleResolver", "HandleResolver"),
+    ("HandleEscrow", "HandleEscrow"),
+    ("IHandleEscrowLegacyEvents", "IHandleEscrowLegacyEvents"),
+    ("ReferralSplitter", "ReferralSplitter"),
+    ("ReferralSplitterV2", "ReferralSplitterV2"),
+    ("LibidFactory", "LibidFactory"),
+    ("ERC1967Proxy", "ERC1967Proxy"),
+    ("UUPSUpgradeable", "UUPSUpgradeable"),
+    ("StubPlatformVerifier", "StubPlatformVerifier"),
+];
+
+/// Names the folder of the circuits' releases, each file under its own name; without it one below `OUT_DIR` serves.
+const CIRCUITS_FOLDER: &str = "LIBID_CIRCUITS_FOLDER";
+const RELEASES: &str = "https://github.com/libid-org/libID-circuits/releases/download";
+/// What the crate embeds.
+const EMBEDDED: [&str; 3] = ["artifacts", "artifacts-testing", "abi"];
+
+fn main() {
+    if let Err(error) = Build::of_env().and_then(|build| build.run()) {
+        // Cargo shows one line.
+        println!("cargo::error={}", error.to_string().replace('\n', " "));
+    }
+}
+
+/// What a machine lacks, and the command that brings it.
+#[derive(Debug)]
+struct Missing {
+    what: String,
+    command: String,
+}
+
+impl Display for Missing {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        write!(f, "{} is missing. Run `{}`", self.what, self.command)
+    }
+}
+
+impl Error for Missing {}
+
+/// The pin of the circuits' release.
+#[derive(Deserialize)]
+struct Pin {
+    version: String,
+    circuits: BTreeMap<String, Circuit>,
+}
+
+#[derive(Deserialize)]
+struct Circuit {
+    contract: String,
+    /// None until a release is pinned.
+    sha256: Option<String>,
+}
+
+struct Build {
+    /// The crate's folder.
+    package: PathBuf,
+    out: PathBuf,
+}
+
+impl Build {
+    fn of_env() -> Result<Build> {
+        let folder = |name: &str| {
+            env::var_os(name)
+                .map(PathBuf::from)
+                .ok_or_else(|| format!("cargo gives no {name}"))
+        };
+        Ok(Build {
+            package: folder("CARGO_MANIFEST_DIR")?,
+            out: folder("OUT_DIR")?,
+        })
+    }
+
+    fn run(&self) -> Result<()> {
+        println!("cargo::rerun-if-changed=build.rs");
+        println!("cargo::rerun-if-env-changed={CIRCUITS_FOLDER}");
+        for folder in EMBEDDED {
+            remove(&self.out.join(folder))?;
+        }
+        let solidity = self.package.join("../../solidity");
+        if solidity.join("foundry.toml").is_file() {
+            self.compile(&solidity.canonicalize()?)
+        } else {
+            self.copy_ready()
+        }
+    }
+
+    fn copy_ready(&self) -> Result<()> {
+        for folder in EMBEDDED {
+            let ready = self.package.join(folder);
+            println!("cargo::rerun-if-changed={}", ready.display());
+            copy(&ready, &self.out.join(folder), &[])?;
+        }
+        Ok(())
+    }
+
+    fn compile(&self, solidity: &Path) -> Result<()> {
+        self.bring_libraries(solidity)?;
+        for source in ["contracts", "lib", "foundry.toml", "remappings.txt"] {
+            println!(
+                "cargo::rerun-if-changed={}",
+                solidity.join(source).display()
+            );
+        }
+        // Forge may give other bytecode where it goes on from an earlier output, so it begins from none.
+        let work = self.out.join("solidity");
+        remove(&work)?;
+        copy(solidity, &work, &["out", "cache", "broadcast", ".git"])?;
+        let circuits = work.join("contracts/circuits");
+        let pin = fs::read(circuits.join("circuits.json"))?;
+        self.bring_verifiers(&circuits, &serde_json::from_slice(&pin)?)?;
+        forge(&work)?;
+        let made = Made(work.join("out"));
+        for (folder, contracts) in
+            [("artifacts", COVERED), ("artifacts-testing", TESTING)]
+        {
+            for (file, contract) in contracts {
+                let to = format!("{folder}/{file}.sol/{contract}.json");
+                write(&self.out.join(to), &made.bytecode(file, contract)?)?;
+            }
+        }
+        fs::write(self.out.join("artifacts/circuits.json"), pin)?;
+        for (file, contract) in ABIS {
+            let to = self.out.join(format!("abi/{contract}.json"));
+            write(
+                &to,
+                made.artifact(file, contract)?.get("abi").ok_or("no ABI")?,
+            )?;
+        }
+        Ok(remove(&work)?)
+    }
+
+    /// Checks out the submodules where one is empty, as a plain `git clone` leaves them.
+    fn bring_libraries(&self, solidity: &Path) -> Result<()> {
+        let mut empty = false;
+        for library in fs::read_dir(solidity.join("lib"))? {
+            empty |= fs::read_dir(library?.path())?.next().is_none();
+        }
+        if !empty {
+            return Ok(());
+        }
+        let update = ["submodule", "update", "--init", "--", "lib"];
+        let brought = Command::new("git")
+            .args(update)
+            .current_dir(solidity)
+            .output();
+        match brought {
+            Ok(done) if done.status.success() => Ok(()),
+            _ => Err(Missing {
+                what: "a Solidity library below `solidity/lib`".to_owned(),
+                command: "git submodule update --init".to_owned(),
+            }
+            .into()),
+        }
+    }
+
+    /// Lays the verifier of each circuit into `circuits`, where the checkout has none of the pinned release.
+    fn bring_verifiers(&self, circuits: &Path, pin: &Pin) -> Result<()> {
+        let folder = env::var_os(CIRCUITS_FOLDER)
+            .map_or_else(|| self.out.join("circuits"), PathBuf::from);
+        for (circuit, Circuit { contract, sha256 }) in &pin.circuits {
+            let verifier = circuits.join(format!("{contract}.sol"));
+            if let Ok(text) = fs::read_to_string(&verifier) {
+                let release = format!("libid-circuits v{} ", pin.version);
+                if text.contains(&release) || text.contains("// UNRELEASED: ") {
+                    continue;
+                }
+            }
+            let Some(sha256) = sha256 else {
+                return Err(format!("circuits.json pins no release of {circuit}").into());
+            };
+            let name = format!("libid-circuits-{}-{circuit}.tar.gz", pin.version);
+            let packed = folder.join(&name);
+            if !packed.is_file() {
+                download(&format!("{RELEASES}/v{}/{name}", pin.version), &packed)?;
+            }
+            let found = format!("{:x}", Sha256::digest(fs::read(&packed)?));
+            if found != *sha256 {
+                let packed = packed.display();
+                return Err(format!(
+                    "{packed} has the sha256 {found}, and circuits.json pins {sha256}"
+                )
+                .into());
+            }
+            let unpacked = self.out.join("unpacked");
+            remove(&unpacked)?;
+            fs::create_dir_all(&unpacked)?;
+            let mut tar = Command::new("tar");
+            tar.arg("xzf").arg(&packed).arg("-C").arg(&unpacked);
+            tell(tar.output()?, "tar")?;
+            fs::copy(unpacked.join(format!("{contract}.sol")), &verifier)?;
+            remove(&unpacked)?;
+        }
+        Ok(())
+    }
+}
+
+/// Downloads `address` to `to`, which stands there whole or not at all.
+fn download(address: &str, to: &Path) -> Result<()> {
+    fs::create_dir_all(to.parent().ok_or("no folder")?)?;
+    let part = to.with_extension(format!("{}.part", process::id()));
+    let got = Command::new("curl")
+        .args(["-fsSL", "--retry", "2", "--connect-timeout", "20", "-o"])
+        .arg(&part)
+        .arg(address)
+        .output();
+    if got.is_ok_and(|done| done.status.success()) {
+        return Ok(fs::rename(&part, to)?);
+    }
+    remove(&part)?;
+    Err(Missing {
+        what: format!("`{}`, a release of the circuits,", to.display()),
+        command: format!("curl -fsSL --create-dirs -o '{}' {address}", to.display()),
+    }
+    .into())
+}
+
+/// Compiles all contracts in `folder` by the default profile, whatever the caller's settings.
+fn forge(folder: &Path) -> Result<()> {
+    let mut build = Command::new("forge");
+    build
+        .args(["build", "--color", "never"])
+        .current_dir(folder);
+    for (name, _) in env::vars_os() {
+        let of_forge = name.to_string_lossy();
+        if of_forge.starts_with("FOUNDRY_") || of_forge.starts_with("DAPP_") {
+            build.env_remove(&name);
+        }
+    }
+    match build.output() {
+        Ok(done) => tell(done, "forge build"),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Missing {
+            what: "`forge`".to_owned(),
+            command: "curl -L https://foundry.paradigm.xyz | bash && foundryup"
+                .to_owned(),
+        }
+        .into()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Fails with the first error of `done`, a run of `program`.
+fn tell(done: Output, program: &str) -> Result<()> {
+    if done.status.success() {
+        return Ok(());
+    }
+    let said = [done.stderr, done.stdout].concat();
+    let said = String::from_utf8_lossy(&said);
+    let mut lines = said.lines().filter(|line| !line.trim().is_empty());
+    let first = lines.clone().find(|line| line.contains("rror"));
+    let first = first.or_else(|| lines.next()).unwrap_or("it said nothing");
+    Err(format!("`{program}` failed: {}", first.trim()).into())
+}
+
+/// What forge made.
+struct Made(PathBuf);
+
+impl Made {
+    fn artifact(&self, file: &str, contract: &str) -> Result<Value> {
+        let path = self.0.join(format!("{file}.sol/{contract}.json"));
+        let text = fs::read(&path).map_err(|error| format!("{file}.sol: {error}"))?;
+        Ok(serde_json::from_slice(&text)?)
+    }
+
+    /// The deployable bytecode, and of a circuit's verifier the runtime code too, which a deployed copy's hash is checked
+    /// against.
+    fn bytecode(&self, file: &str, contract: &str) -> Result<Value> {
+        let artifact = self.artifact(file, contract)?;
+        let code = |which: &str| json!({ "object": artifact[which]["object"] });
+        Ok(if contract.ends_with("HonkVerifier") {
+            json!({ "bytecode": code("bytecode"), "deployedBytecode": code("deployedBytecode") })
+        } else {
+            json!({ "bytecode": code("bytecode") })
+        })
+    }
+}
+
+fn write(path: &Path, value: &Value) -> Result<()> {
+    fs::create_dir_all(path.parent().ok_or("no folder")?)?;
+    Ok(fs::write(path, format!("{value:#}\n"))?)
+}
+
+fn remove(path: &Path) -> io::Result<()> {
+    let gone = match path.is_dir() {
+        true => fs::remove_dir_all(path),
+        false => fs::remove_file(path),
+    };
+    match gone {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Copies the folder `from`, without what `but` names in any folder.
+fn copy(from: &Path, to: &Path, but: &[&str]) -> Result<()> {
+    let entries =
+        fs::read_dir(from).map_err(|error| format!("{}: {error}", from.display()))?;
+    fs::create_dir_all(to)?;
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        if but.iter().any(|one| name == *one) {
+            continue;
+        }
+        let (from, to) = (entry.path(), to.join(&name));
+        if from.is_dir() {
+            copy(&from, &to, but)?;
+        } else if from.exists() {
+            fs::copy(from, to)?;
+        }
+    }
+    Ok(())
+}
