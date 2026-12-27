@@ -31,11 +31,6 @@ use serde::{
     Deserialize,
     Serialize,
 };
-use serde_json::{
-    value::RawValue,
-    Deserializer,
-    Serializer,
-};
 use sha2::{
     Digest,
     Sha256,
@@ -183,13 +178,13 @@ impl Build {
                 let to = format!("{folder}/{file}.sol/{contract}.json");
                 let deployable =
                     Deployable::from((*contract, made.artifact(file, contract)?));
-                write(&self.out.join(to), &serde_json::to_string(&deployable)?)?;
+                write(&self.out.join(to), &deployable)?;
             }
         }
         fs::write(self.out.join("artifacts/circuits.json"), pin)?;
         for (file, contract) in ABIS {
             let to = self.out.join(format!("abi/{contract}.json"));
-            write(&to, made.artifact(file, contract)?.abi.get())?;
+            write(&to, &made.artifact(file, contract)?.abi)?;
         }
         Ok(remove(&work)?)
     }
@@ -323,10 +318,40 @@ struct Made(PathBuf);
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Artifact {
-    /// It is passed on as it stands.
-    abi: Box<RawValue>,
+    abi: Vec<Item>,
     bytecode: Code,
     deployed_bytecode: Code,
+}
+
+/// A function, event or error of an ABI, its fields in forge's order.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Item {
+    r#type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inputs: Option<Vec<Parameter>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outputs: Option<Vec<Parameter>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state_mutability: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    anonymous: Option<bool>,
+}
+
+/// What such an item takes or gives, its fields in forge's order.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Parameter {
+    name: String,
+    r#type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    indexed: Option<bool>,
+    internal_type: String,
+    /// The fields of a struct.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    components: Option<Vec<Parameter>>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -362,14 +387,10 @@ impl From<(&str, Artifact)> for Deployable {
     }
 }
 
-/// Writes the document `json` to `path`, two spaces a level and its fields in their order.
-fn write(path: &Path, json: &str) -> Result<()> {
+fn write(path: &Path, document: &impl Serialize) -> Result<()> {
     fs::create_dir_all(path.parent().ok_or("no folder")?)?;
-    let mut text = Vec::new();
-    let mut document = Deserializer::from_str(json);
-    serde_transcode::transcode(&mut document, &mut Serializer::pretty(&mut text))?;
-    text.push(b'\n');
-    Ok(fs::write(path, text)?)
+    let text = serde_json::to_string_pretty(document)?;
+    Ok(fs::write(path, text + "\n")?)
 }
 
 fn remove(path: &Path) -> io::Result<()> {
