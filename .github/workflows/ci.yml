@@ -1,13 +1,13 @@
 name: CI
 
-# `forge build` feeds the Solidity tests, the vendored Rust artifacts and the
-# TypeScript codegen. Jobs that need it run the .github/actions/forge-build
-# composite with one cache key per profile, so the first run to warm the
-# cache speeds up the rest.
+# `forge build` feeds the Solidity tests and the TypeScript codegen. Jobs that
+# need its output run the .github/actions/forge-build composite with one cache
+# key per profile, so the first run to warm the cache speeds up the rest. The
+# Rust crate's build script runs a build of its own.
 #
 # Generated trees are gitignored: the vendored Honk verifiers and platform
-# table, rust/contracts/artifacts and ts/packages/contracts/src/abis. Every
-# job that compiles the crate or the package regenerates them first.
+# table and ts/packages/contracts/src/abis, which every job that compiles the
+# package regenerates first, and rust/contracts/artifacts, laid for packaging.
 #
 # The release jobs at the bottom name other jobs in `needs:`, so renaming a
 # job id breaks them.
@@ -176,8 +176,8 @@ jobs:
         run: python3 scripts/regen-bind-route.py --check
 
   # ---------------------------------------------------------------------------
-  # Rust: vendored artifacts, formatting, clippy, tests. The artifacts come
-  # from `forge build`, and the integration tests spawn `anvil`.
+  # Rust: formatting, clippy, tests. The crate's build script runs `forge`,
+  # and the integration tests spawn `anvil`.
   # ---------------------------------------------------------------------------
   rust:
     name: Rust
@@ -188,10 +188,9 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Build contracts
-        uses: ./.github/actions/forge-build
+      - uses: foundry-rs/foundry-toolchain@908c540300062bd5a7e473851cdb4282204cee09 # v1.9.1
         with:
-          foundry-version: ${{ env.FOUNDRY_VERSION }}
+          version: ${{ env.FOUNDRY_VERSION }}
 
       # Nightly first, stable second: this action makes the LAST toolchain it
       # installs the default, and everything except `cargo +nightly fmt` must
@@ -208,11 +207,6 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
           workspaces: rust
-
-      # Before any cargo step: `include_dir!` embeds this directory, and
-      # without it every cargo command fails on a missing path.
-      - name: Vendor artifacts
-        run: ./scripts/vendor-artifacts.sh
 
       - name: Formatting (nightly rustfmt)
         working-directory: rust
@@ -369,14 +363,14 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Publishability, on every PR: both registries' dry-runs over a freshly
-  # generated tree, in release order: forge build, vendor the artifacts,
+  # generated tree, in release order: forge build, lay the crate's files,
   # generate the ABIs, pack.
   #
   # `cargo publish --dry-run` runs without --no-verify: rebuilding the crate
-  # from its own tarball proves the vendored artifacts are included.
+  # from its own tarball proves the files it embeds are included.
   #
   # It is also the release's build job: it packages the three crates and the
-  # npm tarball and uploads them with the vendored artifacts as release-inputs,
+  # npm tarball and uploads them with the crate's files as release-inputs,
   # which the publish jobs download. On the release event it restores no cache.
   # ---------------------------------------------------------------------------
   publish-check:
@@ -403,8 +397,8 @@ jobs:
         with:
           workspaces: rust
 
-      - name: Vendor artifacts
-        run: ./scripts/vendor-artifacts.sh
+      - name: Lay the files that libid-contracts ships
+        run: ./scripts/crate-files.sh
 
       # --allow-dirty: cargo refuses to package untracked files, and
       # artifacts/ is generated above. `include` in Cargo.toml pulls it into
@@ -452,7 +446,7 @@ jobs:
           exit "$status"
 
       # The bytes the publish jobs release. publish-crates re-packages the
-      # crates from the checkout plus the vendored artifacts and refuses any
+      # crates from the checkout plus these files and refuses any
       # that differ from these; publish-npm publishes this tarball as it is.
       - name: Package the release
         run: |
@@ -547,7 +541,7 @@ jobs:
 
       # Only the three gitignored folders libid-contracts packages, and no
       # symlink, which could point the copy at a file outside them.
-      - name: Vendored artifacts from the build job
+      - name: The crate's files from the build job
         run: |
           set -euo pipefail
           links=$(find "$RUNNER_TEMP/release-inputs" -type l)
