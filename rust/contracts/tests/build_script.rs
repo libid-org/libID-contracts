@@ -61,7 +61,7 @@ impl Package {
 
     /// The lines that the build script gives cargo, with no program on its path.
     fn build(&self) -> Vec<String> {
-        let done = Command::new(Self::script())
+        let done = Command::new(env!("BUILD_SCRIPT"))
             .env("CARGO_MANIFEST_DIR", self.root.join("rust/contracts"))
             .env("OUT_DIR", self.root.join("out"))
             .env("LIBID_CIRCUITS_FOLDER", self.root.join("circuits"))
@@ -82,22 +82,6 @@ impl Package {
         let error = errors.next().expect("an error").to_owned();
         assert_eq!(errors.next(), None);
         error
-    }
-
-    /// The build script as cargo compiled it last, beside the folder of this crate's `OUT_DIR`.
-    fn script() -> PathBuf {
-        let builds = Path::new(env!("OUT_DIR")).ancestors().nth(2).unwrap();
-        fs::read_dir(builds)
-            .unwrap()
-            .map(|build| build.unwrap().path())
-            .filter(|build| {
-                let name = build.file_name().unwrap().to_string_lossy();
-                name.starts_with("libid-contracts-")
-            })
-            .map(|build| build.join("build-script-build"))
-            .filter(|script| script.is_file())
-            .max_by_key(|script| script.metadata().unwrap().modified().unwrap())
-            .expect("cargo compiled the build script")
     }
 }
 

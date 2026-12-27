@@ -134,6 +134,11 @@ impl Build {
     fn run(&self) -> Result<()> {
         println!("cargo::rerun-if-changed=build.rs");
         println!("cargo::rerun-if-env-changed={CIRCUITS_FOLDER}");
+        // `tests/build_script.rs` starts it by this path.
+        println!(
+            "cargo::rustc-env=BUILD_SCRIPT={}",
+            env::current_exe()?.display()
+        );
         for folder in EMBEDDED {
             remove(&self.out.join(folder))?;
         }
