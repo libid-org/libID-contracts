@@ -16,12 +16,12 @@ mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         ReferralSplitter,
-        "abi/ReferralSplitter.json"
+        concat!(env!("OUT_DIR"), "/abi/ReferralSplitter.json")
     );
     alloy::sol!(
         #[sol(rpc, all_derives)]
         ReferralSplitterV2,
-        "abi/ReferralSplitterV2.json"
+        concat!(env!("OUT_DIR"), "/abi/ReferralSplitterV2.json")
     );
 }
 

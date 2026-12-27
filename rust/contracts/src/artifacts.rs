@@ -1,7 +1,7 @@
 //! The compiled forge artifacts the crate ships.
 //!
-//! [`Artifacts::embedded`] serves the JSONs `scripts/vendor-artifacts.sh`
-//! writes to `artifacts/`, compiled into the binary. [`Artifacts::from_dir`]
+//! [`Artifacts::embedded`] serves the JSONs `build.rs` makes in
+//! `artifacts/`, compiled into the binary. [`Artifacts::from_dir`]
 //! reads the same layout from disk. With the `testing` feature, the embedded
 //! source also serves the stand-ins in `artifacts-testing/`.
 
@@ -28,50 +28,17 @@ use crate::error::{
     Result,
 };
 
-/// The vendored artifacts, embedded at compile time.
-static EMBEDDED: Dir<'static> = include_dir!("$CARGO_MANIFEST_DIR/artifacts");
+/// The artifacts, embedded at compile time.
+static EMBEDDED: Dir<'static> = include_dir!("$OUT_DIR/artifacts");
 
-/// The vendored test stand-ins, embedded only with the `testing` feature.
+/// The test stand-ins, embedded only with the `testing` feature.
 #[cfg(feature = "testing")]
-static EMBEDDED_TESTING: Dir<'static> =
-    include_dir!("$CARGO_MANIFEST_DIR/artifacts-testing");
+static EMBEDDED_TESTING: Dir<'static> = include_dir!("$OUT_DIR/artifacts-testing");
 
-/// Every deployable contract the crate covers, as `(file, contract)`, read
-/// from `<file>.sol/<contract>.json`. Keep in sync with
-/// `scripts/vendor-artifacts.sh`.
-pub const COVERED: &[(&str, &str)] = &[
-    // ceremony
-    ("NotaryService", "NotaryService"),
-    ("CeremonyProofVerifier", "CeremonyProofVerifier"),
-    ("ERC1967Proxy", "ERC1967Proxy"),
-    ("GoogleJwtRoots", "GoogleJwtRoots"),
-    ("TelegramJwtRoots", "TelegramJwtRoots"),
-    // ceremony: the launch Platform Verifiers (one per profile)
-    ("XPlatformVerifier", "XPlatformVerifier"),
-    ("GitHubPlatformVerifier", "GitHubPlatformVerifier"),
-    ("GooglePlatformVerifier", "GooglePlatformVerifier"),
-    ("TelegramPlatformVerifier", "TelegramPlatformVerifier"),
-    // circuits: the UltraHonk verifiers the Platform Verifiers pin, vendored
-    // from the libid-circuits release
-    ("BearerLinkHonkVerifier", "BearerLinkHonkVerifier"),
-    ("OidcGoogleHonkVerifier", "OidcGoogleHonkVerifier"),
-    ("OidcTelegramHonkVerifier", "OidcTelegramHonkVerifier"),
-    // identity
-    ("IdentityRegistry", "IdentityRegistry"),
-    // ens (deployed once per network, not CREATE3-canonical)
-    ("HandleResolver", "HandleResolver"),
-    // escrow
-    ("HandleEscrow", "HandleEscrow"),
-    // referral
-    ("ReferralSplitter", "ReferralSplitter"),
-    ("ReferralSplitterV2", "ReferralSplitterV2"),
-    // factory
-    ("LibidFactory", "LibidFactory"),
-    ("WTIA9", "WTIA9"),
-];
+pub use crate::covered::COVERED;
 
 /// The test stand-ins the `testing` feature embeds, as in [`COVERED`]. Keep
-/// in sync with `TESTING_ARTIFACTS` in `scripts/vendor-artifacts.sh`.
+/// in sync with `TESTING` in `build.rs`.
 #[cfg(feature = "testing")]
 pub const TESTING_COVERED: &[(&str, &str)] =
     &[("StubPlatformVerifier", "StubPlatformVerifier")];
@@ -103,7 +70,7 @@ impl Artifacts {
     }
 
     /// The JSON document at `rel` inside the source: an artifact, or the
-    /// `circuits.json` pin the vendor script copies in beside them.
+    /// `circuits.json` pin that `build.rs` lays beside them.
     pub(crate) fn read<T: DeserializeOwned>(&self, rel: &str) -> Result<T> {
         let contents = match &self.source {
             Source::Embedded => embedded_file(rel)

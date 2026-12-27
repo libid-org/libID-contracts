@@ -6,7 +6,7 @@ mod erc1967_proxy {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         ERC1967Proxy,
-        "abi/ERC1967Proxy.json"
+        concat!(env!("OUT_DIR"), "/abi/ERC1967Proxy.json")
     );
 }
 
@@ -14,7 +14,7 @@ mod uups {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         IUUPSUpgradeable,
-        "abi/UUPSUpgradeable.json"
+        concat!(env!("OUT_DIR"), "/abi/UUPSUpgradeable.json")
     );
 }
 

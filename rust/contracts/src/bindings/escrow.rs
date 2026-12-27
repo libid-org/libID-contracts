@@ -10,7 +10,7 @@ mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         HandleEscrow,
-        "abi/HandleEscrow.json"
+        concat!(env!("OUT_DIR"), "/abi/HandleEscrow.json")
     );
 }
 
@@ -22,7 +22,7 @@ mod legacy_events {
     alloy::sol!(
         #[sol(all_derives)]
         IHandleEscrowLegacyEvents,
-        "abi/IHandleEscrowLegacyEvents.json"
+        concat!(env!("OUT_DIR"), "/abi/IHandleEscrowLegacyEvents.json")
     );
 }
 

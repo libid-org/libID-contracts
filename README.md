@@ -46,15 +46,17 @@ forge build
 forge test
 ```
 
+The Rust crates need none of these steps: `cargo build` in `rust/` brings the libraries and the verifiers, and has
+forge compile the contracts in a folder of its own. A build without a network reads the circuits' release from the
+folder that `LIBID_CIRCUITS_FOLDER` names.
+
 The Honk verifiers and the platform table are gitignored and downloaded from
 the pinned [libID-circuits](https://github.com/libid-org/libID-circuits)
 release (see [Circuit verifiers](#circuit-verifiers)). The vendor script needs
-curl, jq, tar, forge, cast, cmp and shasum or sha256sum. Two more gitignored trees are generated from
-`forge build`; regenerate them after any change to a contract they cover:
+curl, jq, tar, forge, cast, cmp and shasum or sha256sum. The TypeScript package reads trees that are generated from
+`forge build` and gitignored; regenerate them after any change to a contract they cover:
 
 ```sh
-scripts/vendor-artifacts.sh   # -> rust/contracts/artifacts (the crate embeds
-                              #    it with include_dir!; cargo fails without it)
 pnpm -C ts codegen            # -> ts/packages/contracts/src/{abis,calls}
                               #    (`pnpm -C ts build` needs them)
 ```
