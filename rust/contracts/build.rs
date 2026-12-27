@@ -27,10 +27,14 @@ use std::{
     result,
 };
 
-use serde::Deserialize;
+use serde::{
+    Deserialize,
+    Serialize,
+};
 use serde_json::{
-    json,
-    Value,
+    value::RawValue,
+    Deserializer,
+    Serializer,
 };
 use sha2::{
     Digest,
@@ -177,16 +181,15 @@ impl Build {
         {
             for (file, contract) in contracts {
                 let to = format!("{folder}/{file}.sol/{contract}.json");
-                write(&self.out.join(to), &made.bytecode(file, contract)?)?;
+                let deployable =
+                    Deployable::from((*contract, made.artifact(file, contract)?));
+                write(&self.out.join(to), &serde_json::to_string(&deployable)?)?;
             }
         }
         fs::write(self.out.join("artifacts/circuits.json"), pin)?;
         for (file, contract) in ABIS {
             let to = self.out.join(format!("abi/{contract}.json"));
-            write(
-                &to,
-                made.artifact(file, contract)?.get("abi").ok_or("no ABI")?,
-            )?;
+            write(&to, made.artifact(file, contract)?.abi.get())?;
         }
         Ok(remove(&work)?)
     }
@@ -316,29 +319,57 @@ fn tell(done: Output, program: &str) -> Result<()> {
 /// What forge made.
 struct Made(PathBuf);
 
+/// What the crate needs of forge's file for one contract.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Artifact {
+    /// It is passed on as it stands.
+    abi: Box<RawValue>,
+    bytecode: Code,
+    deployed_bytecode: Code,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Code {
+    object: String,
+}
+
+/// What the crate embeds to deploy a contract.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Deployable {
+    bytecode: Code,
+    /// Of a circuit's verifier alone: the hash of a deployed copy is checked against it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deployed_bytecode: Option<Code>,
+}
+
 impl Made {
-    fn artifact(&self, file: &str, contract: &str) -> Result<Value> {
+    fn artifact(&self, file: &str, contract: &str) -> Result<Artifact> {
         let path = self.0.join(format!("{file}.sol/{contract}.json"));
         let text = fs::read(&path).map_err(|error| format!("{file}.sol: {error}"))?;
         Ok(serde_json::from_slice(&text)?)
     }
+}
 
-    /// The deployable bytecode, and of a circuit's verifier the runtime code too, which a deployed copy's hash is checked
-    /// against.
-    fn bytecode(&self, file: &str, contract: &str) -> Result<Value> {
-        let artifact = self.artifact(file, contract)?;
-        let code = |which: &str| json!({ "object": artifact[which]["object"] });
-        Ok(if contract.ends_with("HonkVerifier") {
-            json!({ "bytecode": code("bytecode"), "deployedBytecode": code("deployedBytecode") })
-        } else {
-            json!({ "bytecode": code("bytecode") })
-        })
+impl From<(&str, Artifact)> for Deployable {
+    fn from((contract, artifact): (&str, Artifact)) -> Deployable {
+        let is_verifier = contract.ends_with("HonkVerifier");
+        Deployable {
+            bytecode: artifact.bytecode,
+            deployed_bytecode: is_verifier.then_some(artifact.deployed_bytecode),
+        }
     }
 }
 
-fn write(path: &Path, value: &Value) -> Result<()> {
+/// Writes the document `json` to `path`, two spaces a level and its fields in their order.
+fn write(path: &Path, json: &str) -> Result<()> {
     fs::create_dir_all(path.parent().ok_or("no folder")?)?;
-    Ok(fs::write(path, format!("{value:#}\n"))?)
+    let mut text = Vec::new();
+    let mut document = Deserializer::from_str(json);
+    serde_transcode::transcode(&mut document, &mut Serializer::pretty(&mut text))?;
+    text.push(b'\n');
+    Ok(fs::write(path, text)?)
 }
 
 fn remove(path: &Path) -> io::Result<()> {

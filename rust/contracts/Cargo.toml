@@ -34,8 +34,9 @@ tower = { version = "0.5", default-features = false }
 
 [build-dependencies]
 serde = { version = "1", features = ["derive"] }
-# An ABI keeps the order of its fields.
-serde_json = { version = "1", features = ["preserve_order"] }
+# An ABI is written with its fields in forge's order.
+serde_json = { version = "1", features = ["raw_value"] }
+serde-transcode = "1"
 sha2 = "0.10"
 
 [dev-dependencies]
