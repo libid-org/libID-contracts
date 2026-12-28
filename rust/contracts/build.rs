@@ -73,10 +73,12 @@ const ABIS: &[(&str, &str)] = &[
 /// Names the folder of the circuits' releases, each file under its own name; without it one below `OUT_DIR` serves.
 const CIRCUITS_FOLDER: &str = "LIBID_CIRCUITS_FOLDER";
 const RELEASES: &str = "https://github.com/libid-org/libID-circuits/releases/download";
+/// What forge goes on from.
+const OF_FORGE: [&str; 2] = ["out", "cache"];
 /// What forge and git keep beside the contracts.
 const NOT_LAID: [&str; 4] = ["out", "cache", "broadcast", ".git"];
-/// The files that decide on more than one contract: forge's settings, a library's too, and the pin of the circuits.
-const SETTINGS: [&str; 3] = ["foundry.toml", "remappings.txt", "circuits.json"];
+/// Forge's settings, a library's too. Each decides on more than one contract.
+const SETTINGS: [&str; 2] = ["foundry.toml", "remappings.txt"];
 /// The pin of the circuits' release, below `solidity/`. This repository alone has it: a vendored crate can stand beside
 /// a `solidity/` of its user.
 const PIN: &str = "contracts/circuits/circuits.json";
@@ -176,7 +178,7 @@ impl Build {
         }
         let pin = fs::read(solidity.join(PIN))?;
         let circuits: Pin = serde_json::from_slice(&pin)?;
-        let work = self.lay(solidity, &circuits)?;
+        let work = self.lay(solidity)?;
         self.bring_verifiers(&work.join("contracts/circuits"), &circuits)?;
         forge(&work)?;
         let made = Made::by_forge(&work)?;
@@ -199,20 +201,22 @@ impl Build {
         Ok(())
     }
 
-    /// Lays `solidity` below `OUT_DIR`. Forge goes on there from what it made before, and compiles what changed alone. A
-    /// build that ships begins from none, and so does one after a change of `SETTINGS` or without a file of before.
-    fn lay(&self, solidity: &Path, pin: &Pin) -> Result<PathBuf> {
+    /// Lays the files of `solidity` anew below `OUT_DIR`. Forge goes on there from what it made before, and compiles what
+    /// changed alone. A build that ships begins from none, and so does one after a change of `SETTINGS`.
+    fn lay(&self, solidity: &Path) -> Result<PathBuf> {
         let work = self.out.join("solidity");
         let ships = env::var("PROFILE")? == "release";
-        // The verifiers lie there too, brought by an earlier build.
-        let verifiers = pin.circuits.values();
-        let mut theirs: Vec<_> =
-            verifiers.map(|of| format!("{}.sol", of.contract)).collect();
-        theirs.extend(NOT_LAID.map(str::to_owned));
-        if ships || !work.is_dir() || !mirror(solidity, &work, &theirs)? {
+        if ships || !work.is_dir() || settings(solidity)? != settings(&work)? {
             remove(&work)?;
-            copy(solidity, &work, &NOT_LAID)?;
+        } else {
+            for entry in fs::read_dir(&work)? {
+                let entry = entry?;
+                if !OF_FORGE.iter().any(|one| entry.file_name() == *one) {
+                    remove(&entry.path())?;
+                }
+            }
         }
+        copy(solidity, &work, &NOT_LAID)?;
         Ok(work)
     }
 
@@ -503,38 +507,26 @@ fn remove(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Brings the files in `to` to those in `from`, and writes only what differs. False where one of `SETTINGS` differs, or a
-/// file is gone from `from` that `theirs` doesn't name: `to` is then of no use.
-fn mirror(from: &Path, to: &Path, theirs: &[String]) -> Result<bool> {
-    for entry in fs::read_dir(to)? {
-        let name = entry?.file_name();
-        if !from.join(&name).exists() && !theirs.iter().any(|one| name == **one) {
-            return Ok(false);
-        }
-    }
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let (from, to) = (entry.path(), to.join(&name));
-        if NOT_LAID.iter().any(|one| name == *one) || !from.exists() {
-            continue;
-        }
-        if from.is_dir() {
-            if !to.is_dir() || !mirror(&from, &to, theirs)? {
-                return Ok(false);
+/// The files below `folder` that `SETTINGS` names, each with its text.
+fn settings(folder: &Path) -> Result<BTreeMap<PathBuf, Vec<u8>>> {
+    let mut found = BTreeMap::new();
+    let mut folders = vec![folder.to_owned()];
+    while let Some(next) = folders.pop() {
+        for entry in fs::read_dir(next)? {
+            let entry = entry?;
+            let (name, path) = (entry.file_name(), entry.path());
+            if NOT_LAID.iter().any(|one| name == *one) {
+                continue;
             }
-            continue;
+            if path.is_dir() {
+                folders.push(path);
+            } else if SETTINGS.iter().any(|one| name == *one) {
+                let text = fs::read(&path)?;
+                found.insert(path.strip_prefix(folder)?.to_owned(), text);
+            }
         }
-        let text = fs::read(&from)?;
-        if fs::read(&to).is_ok_and(|laid| laid == text) {
-            continue;
-        }
-        if SETTINGS.iter().any(|one| name == *one) {
-            return Ok(false);
-        }
-        fs::write(&to, text)?;
     }
-    Ok(true)
+    Ok(found)
 }
 
 /// Copies the folder `from`, without what `but` names in any folder.

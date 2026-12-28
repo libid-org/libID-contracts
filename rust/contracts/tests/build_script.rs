@@ -315,6 +315,50 @@ fn a_verifier_of_a_local_circuit_is_compiled_in_place_of_the_release() {
 }
 
 #[test]
+fn a_verifier_that_left_the_checkout_is_not_built_from_the_earlier_copy() {
+    let verifier = "solidity/contracts/circuits/OneHonkVerifier.sol";
+    let package = Package::in_a_checkout("left-verifier")
+        .with(verifier, "// UNRELEASED: one")
+        .with_forge("echo 'error: forge ran' >&2\nexit 1");
+    assert_eq!(package.error(), "`forge build` failed: error: forge ran");
+    let error = package.without(verifier).error();
+    assert!(error.contains(PACKED), "{error}");
+}
+
+#[test]
+fn forge_goes_on_with_the_verifiers_of_the_release() {
+    // The digest of "released".
+    let pin = PIN.replace(
+        "\"00\"",
+        "\"d29eae1372c396247daf62745d10c3513eb46f9f232b4527e0f5298e5dca5cd0\"",
+    );
+    let package = Package::in_a_checkout("released")
+        .without("solidity/contracts/circuits/OneHonkVerifier.sol")
+        .with("solidity/contracts/circuits/circuits.json", &pin)
+        .with(&format!("circuits/{PACKED}"), "released")
+        .with_program(
+            "tar",
+            "echo '// of the release' > \"$4/OneHonkVerifier.sol\"",
+        )
+        .with_forge(
+            "read -r line < contracts/circuits/OneHonkVerifier.sol
+[ -e cache ] && said='goes on' || said='from none'
+: > cache
+echo \"error: $said $line\" >&2
+exit 1",
+        );
+    assert_eq!(
+        package.error(),
+        "`forge build` failed: error: from none // of the release"
+    );
+    let package = package.with("solidity/contracts/A.sol", "contract A {}");
+    assert_eq!(
+        package.error(),
+        "`forge build` failed: error: goes on // of the release"
+    );
+}
+
+#[test]
 fn a_release_with_another_digest_is_refused() {
     let package = Package::in_a_checkout("wrong-digest")
         .without("solidity/contracts/circuits/OneHonkVerifier.sol")
@@ -348,7 +392,7 @@ fn only_the_contracts_forge_s_settings_and_the_script_make_it_run_again() {
 }
 
 #[test]
-fn forge_goes_on_unless_a_build_ships_or_more_changed_than_contracts() {
+fn forge_goes_on_unless_a_build_ships_or_its_settings_changed() {
     // It says whether a run before it left its cache there.
     let package = Package::in_a_checkout("begins").with_forge(
         "[ -e cache ] && said='it goes on' || said='from none'\n: > cache\necho \"error: $said\" >&2\nexit 1",
@@ -365,20 +409,18 @@ fn forge_goes_on_unless_a_build_ships_or_more_changed_than_contracts() {
     package = package.with("solidity/contracts/A.sol", "contract A { }");
     assert!(goes_on(&package), "a contract changed");
     let laid = package.root.join("out/solidity/contracts/A.sol");
-    assert_eq!(fs::read_to_string(laid).unwrap(), "contract A { }");
-    package = package.with("solidity/snapshots/A.json", "{}");
-    package.build();
-    package = package.with("solidity/snapshots/A.json", "{ }");
-    assert!(goes_on(&package), "a file that decides on no contract");
-    package = package.without("solidity/contracts/A.sol");
-    assert!(!goes_on(&package), "a contract is gone");
+    assert_eq!(fs::read_to_string(&laid).unwrap(), "contract A { }");
+    package = package
+        .without("solidity/contracts/A.sol")
+        .with("solidity/contracts/A.sol/B.sol", "contract B {}");
+    assert!(goes_on(&package), "a folder in the place of a file");
+    package = package.without("solidity/contracts/A.sol/B.sol");
+    assert!(goes_on(&package), "a contract is gone");
+    assert!(!laid.join("B.sol").exists());
     for (file, text) in [
         ("solidity/foundry.toml", "[profile.default]"),
         ("solidity/remappings.txt", "a/=lib/a/"),
-        (
-            "solidity/contracts/circuits/circuits.json",
-            &format!("{PIN}\n"),
-        ),
+        ("solidity/lib/library/foundry.toml", "[profile.default]"),
     ] {
         package = package.with(file, text);
         assert!(!goes_on(&package), "{file}");
@@ -437,10 +479,11 @@ fn a_build_that_goes_on_gives_the_bytes_of_one_from_none() {
         text.replace("contract HandleResolver ", "contract Renamed "),
     )
     .unwrap();
+    let gone = "cargo::error=HandleResolver.sol holds no HandleResolver";
     let said = package.build_into("kept", programs);
-    assert!(
-        said.iter()
-            .any(|line| line == "cargo::error=HandleResolver.sol holds no HandleResolver"),
-        "{said:?}"
-    );
+    assert!(said.iter().any(|line| line == gone), "{said:?}");
+    // And so with its file.
+    let package = package.without("solidity/contracts/ens/HandleResolver.sol");
+    let said = package.build_into("kept", programs);
+    assert!(said.iter().any(|line| line == gone), "{said:?}");
 }
