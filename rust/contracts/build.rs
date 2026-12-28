@@ -40,9 +40,6 @@ type Result<T> = result::Result<T, Box<dyn Error>>;
 
 include!("src/covered.rs");
 
-/// The stand-ins for tests, each as `(file, contract)`.
-const TESTING: &[(&str, &str)] = &[("StubPlatformVerifier", "StubPlatformVerifier")];
-
 /// The ABIs that `src/bindings` reads, each as `(file, contract)`.
 const ABIS: &[(&str, &str)] = &[
     ("NotaryService", "NotaryService"),
@@ -176,9 +173,10 @@ impl Build {
         self.bring_verifiers(&circuits, &serde_json::from_slice(&pin)?)?;
         forge(&work)?;
         let made = Made(work.join("out"));
-        for (folder, contracts) in
-            [("artifacts", COVERED), ("artifacts-testing", TESTING)]
-        {
+        for (folder, contracts) in [
+            ("artifacts", COVERED),
+            ("artifacts-testing", TESTING_COVERED),
+        ] {
             for (file, contract) in contracts {
                 let to = format!("{folder}/{file}.sol/{contract}.json");
                 let deployable =
@@ -305,17 +303,23 @@ fn forge(folder: &Path) -> Result<()> {
     }
 }
 
-/// Fails with the first error of `done`, a run of `program`.
+/// Fails with the first error of `done`, a run of `program`, and the place that solc names below it.
 fn tell(done: Output, program: &str) -> Result<()> {
     if done.status.success() {
         return Ok(());
     }
     let said = [done.stderr, done.stdout].concat();
     let said = String::from_utf8_lossy(&said);
-    let mut lines = said.lines().filter(|line| !line.trim().is_empty());
-    let first = lines.clone().find(|line| line.contains("rror"));
-    let first = first.or_else(|| lines.next()).unwrap_or("it said nothing");
-    Err(format!("`{program}` failed: {}", first.trim()).into())
+    let lines = said.lines().map(str::trim).filter(|line| !line.is_empty());
+    let lines: Vec<_> = lines.collect();
+    // Solc's own begin so. Forge says before them only that there are some.
+    let solc = lines.iter().position(|line| line.starts_with("Error ("));
+    let first = solc.or_else(|| lines.iter().position(|line| line.contains("rror")));
+    let first = first.unwrap_or_default();
+    let error = lines.get(first).unwrap_or(&"it said nothing");
+    let place = lines.get(first + 1).filter(|line| line.starts_with("--> "));
+    let place = place.map(|place| format!(" {place}")).unwrap_or_default();
+    Err(format!("`{program}` failed: {error}{place}").into())
 }
 
 /// What forge made.

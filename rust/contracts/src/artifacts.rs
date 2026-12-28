@@ -37,11 +37,8 @@ static EMBEDDED_TESTING: Dir<'static> = include_dir!("$OUT_DIR/artifacts-testing
 
 pub use crate::covered::COVERED;
 
-/// The test stand-ins the `testing` feature embeds, as in [`COVERED`]. Keep
-/// in sync with `TESTING` in `build.rs`.
 #[cfg(feature = "testing")]
-pub const TESTING_COVERED: &[(&str, &str)] =
-    &[("StubPlatformVerifier", "StubPlatformVerifier")];
+pub use crate::covered::TESTING_COVERED;
 
 enum Source {
     Embedded,

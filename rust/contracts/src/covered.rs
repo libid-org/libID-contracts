@@ -32,3 +32,9 @@ pub const COVERED: &[(&str, &str)] = &[
     ("LibidFactory", "LibidFactory"),
     ("WTIA9", "WTIA9"),
 ];
+
+/// The stand-ins for tests, which the feature `testing` embeds, as in
+/// [`COVERED`].
+#[cfg_attr(not(feature = "testing"), allow(dead_code))]
+pub const TESTING_COVERED: &[(&str, &str)] =
+    &[("StubPlatformVerifier", "StubPlatformVerifier")];
