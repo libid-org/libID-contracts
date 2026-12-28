@@ -1,8 +1,8 @@
 //! Makes the files that the crate embeds, below `OUT_DIR`: `artifacts/`, `artifacts-testing/` and `abi/`.
 //!
-//! In a checkout of the repository forge compiles `solidity/` for them, in a copy below `OUT_DIR`, so the checkout stays
-//! as it is. It brings the Solidity libraries where they are missing, and the circuits' verifiers from the pinned
-//! release. The published crate holds the three folders ready, and they are copied.
+//! In a checkout of the repository forge compiles `solidity/` for them, in a copy below `OUT_DIR`. The script fills
+//! `solidity/lib` where a library is missing and changes nothing else there; the circuits' verifiers go into the copy,
+//! from the pinned release. The published crate holds the three folders ready, and they are copied.
 
 use std::{
     collections::BTreeMap,
@@ -70,6 +70,9 @@ const ABIS: &[(&str, &str)] = &[
 /// Names the folder of the circuits' releases, each file under its own name; without it one below `OUT_DIR` serves.
 const CIRCUITS_FOLDER: &str = "LIBID_CIRCUITS_FOLDER";
 const RELEASES: &str = "https://github.com/libid-org/libID-circuits/releases/download";
+/// The pin of the circuits' release, below `solidity/`. This repository alone has it: a vendored crate can stand beside
+/// a `solidity/` of its user.
+const PIN: &str = "contracts/circuits/circuits.json";
 /// What the crate embeds.
 const EMBEDDED: [&str; 3] = ["artifacts", "artifacts-testing", "abi"];
 
@@ -140,7 +143,7 @@ impl Build {
             remove(&self.out.join(folder))?;
         }
         let solidity = self.package.join("../../solidity");
-        if solidity.join("foundry.toml").is_file() {
+        if solidity.join(PIN).is_file() {
             self.compile(&solidity.canonicalize()?)
         } else {
             self.copy_ready()
@@ -169,7 +172,7 @@ impl Build {
         remove(&work)?;
         copy(solidity, &work, &["out", "cache", "broadcast", ".git"])?;
         let circuits = work.join("contracts/circuits");
-        let pin = fs::read(circuits.join("circuits.json"))?;
+        let pin = fs::read(work.join(PIN))?;
         self.bring_verifiers(&circuits, &serde_json::from_slice(&pin)?)?;
         forge(&work)?;
         let made = Made(work.join("out"));
