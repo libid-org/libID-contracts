@@ -100,8 +100,15 @@ impl Package {
 }
 
 #[test]
-fn a_packed_crate_embeds_the_files_beside_it() {
+fn a_packed_crate_embeds_the_files_beside_it_and_no_others() {
     let package = Package::new("packed")
+        // A project of the crate's user, where the crate is vendored.
+        .with("solidity/foundry.toml", "")
+        .with("solidity/lib/library/Library.sol", "")
+        // What an earlier build laid and the crate no longer holds.
+        .with("out/artifacts/Gone.sol/Gone.json", "gone")
+        .with("out/artifacts-testing/Gone.sol/Gone.json", "gone")
+        .with("out/abi/Gone.json", "gone")
         .with("rust/contracts/artifacts/A.sol/A.json", "a")
         .with("rust/contracts/artifacts-testing/B.sol/B.json", "b")
         .with("rust/contracts/abi/C.json", "c");
@@ -117,6 +124,13 @@ fn a_packed_crate_embeds_the_files_beside_it() {
     ] {
         let embedded = fs::read_to_string(package.root.join("out").join(file));
         assert_eq!(embedded.unwrap(), text);
+    }
+    for gone in [
+        "artifacts/Gone.sol",
+        "artifacts-testing/Gone.sol",
+        "abi/Gone.json",
+    ] {
+        assert!(!package.root.join("out").join(gone).exists(), "{gone}");
     }
 }
 
@@ -183,11 +197,27 @@ fn a_release_that_cannot_be_downloaded_is_named_with_its_address() {
 
 #[test]
 fn a_verifier_of_another_release_is_not_taken() {
-    let package = Package::in_a_checkout("older-verifier").with(
-        "solidity/contracts/circuits/OneHonkVerifier.sol",
-        "// libid-circuits v1.2.2 one",
+    for version in ["1.2.2", "1.2.30", "1.2.3-rc.1"] {
+        let package = Package::in_a_checkout("another-verifier").with(
+            "solidity/contracts/circuits/OneHonkVerifier.sol",
+            &format!("// libid-circuits v{version} one"),
+        );
+        assert!(package.error().contains(PACKED), "{version}");
+    }
+}
+
+#[test]
+fn a_verifier_of_a_local_circuit_is_compiled_in_place_of_the_release() {
+    let verifier = "contracts/circuits/OneHonkVerifier.sol";
+    let package = Package::in_a_checkout("local-verifier")
+        .with(&format!("solidity/{verifier}"), "// UNRELEASED: one")
+        .with_forge(&format!(
+            "read -r line < {verifier}\necho \"error: $line\" >&2\nexit 1"
+        ));
+    assert_eq!(
+        package.error(),
+        "`forge build` failed: error: // UNRELEASED: one"
     );
-    assert!(package.error().contains(PACKED));
 }
 
 #[test]

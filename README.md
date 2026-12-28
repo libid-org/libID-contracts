@@ -47,8 +47,8 @@ forge test
 ```
 
 The Rust crates need none of these steps: `cargo build` in `rust/` brings the libraries and the verifiers, and has
-forge compile the contracts in a folder of its own. A build without a network reads the circuits' release from the
-folder that `LIBID_CIRCUITS_FOLDER` names.
+forge compile the contracts in a folder of its own. A build without a network needs three things there before: the
+libraries, solc 0.8.33, and the circuits' release in the folder that `LIBID_CIRCUITS_FOLDER` names.
 
 The Honk verifiers and the platform table are gitignored and downloaded from
 the pinned [libID-circuits](https://github.com/libid-org/libID-circuits)
