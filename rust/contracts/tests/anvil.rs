@@ -225,7 +225,7 @@ async fn deploys_and_upgrades_the_jwt_roots_lists() {
 
     let new_impl = upgrade_uups(
         &provider,
-        &artifacts,
+        artifacts.bytecode("GoogleJwtRoots").unwrap(),
         google_proxy,
         "GoogleJwtRoots",
         Default::default(),
@@ -311,7 +311,7 @@ async fn rotates_and_upgrades_the_notary_service() {
     // nonces; state survives.
     let new_impl = upgrade_uups(
         &provider,
-        &artifacts,
+        artifacts.bytecode("NotaryService").unwrap(),
         notary_proxy,
         "NotaryService",
         Default::default(),
@@ -397,7 +397,7 @@ async fn an_upgrade_the_proxy_does_not_take_is_an_error() {
 
     let upgraded = upgrade_uups(
         &provider,
-        &artifacts,
+        artifacts.bytecode("NotaryService").unwrap(),
         not_a_proxy,
         "NotaryService",
         Default::default(),

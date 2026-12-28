@@ -110,6 +110,28 @@ contract CeremonyAttestationIntegersTest is Test {
         this.decode{gas: REAL_TOKEN_DECODE_GAS}(_counts(0, uint64(1) << 32));
     }
 
+    /// A count whose entries fit but leave one byte too few for what follows
+    /// them is truncated, refused for less gas than decoding a real record.
+    ///
+    /// Breaks: drop `COUNT_LEN +` at the revealed count, pass 0 at the
+    /// commitment count, or pass 0 for the sent direction.
+    function test_refusesACountThatLeavesNoRoomForWhatFollows() public {
+        bytes memory head = abi.encodePacked(bytes32(0), uint64(0), uint32(0), uint32(0));
+        uint64 entries = 128;
+        bytes[3] memory records = [
+            // The sent ranges: their direction's second count and the received direction's two follow.
+            abi.encodePacked(head, entries, new bytes(entries * 12 + 23)),
+            // The sent commitments: the received direction's two counts follow.
+            abi.encodePacked(head, uint64(0), entries, new bytes(entries * 40 + 15)),
+            // The received ranges: their direction's second count follows.
+            abi.encodePacked(head, uint64(0), uint64(0), entries, new bytes(entries * 12 + 7))
+        ];
+        for (uint256 i = 0; i < records.length; ++i) {
+            vm.expectRevert(CeremonyAttestation.Truncated.selector);
+            this.decode{gas: REAL_TOKEN_DECODE_GAS}(records[i]);
+        }
+    }
+
     /// Both directions of both records of each real session decode to fields
     /// that encode back to the signed bytes.
     function test_realSessionsEncodeBackToTheirBytes() public view {
