@@ -3,7 +3,11 @@
 
 use std::{
     env,
-    fs,
+    fs::{
+        self,
+        Permissions,
+    },
+    os::unix::fs::PermissionsExt as _,
     path::{
         Path,
         PathBuf,
@@ -54,6 +58,14 @@ impl Package {
         self
     }
 
+    /// With `script` as its forge.
+    fn with_forge(self, script: &str) -> Package {
+        let package = self.with("programs/forge", &format!("#!/bin/sh\n{script}\n"));
+        let forge = package.root.join("programs/forge");
+        fs::set_permissions(forge, Permissions::from_mode(0o755)).unwrap();
+        package
+    }
+
     fn without(self, file: &str) -> Package {
         fs::remove_file(self.root.join(file)).unwrap();
         self
@@ -66,6 +78,8 @@ impl Package {
             .env("OUT_DIR", self.root.join("out"))
             .env("LIBID_CIRCUITS_FOLDER", self.root.join("circuits"))
             .env("PATH", self.root.join("programs"))
+            .env("FOUNDRY_PROFILE", "gas")
+            .env("DAPP_REMAPPINGS", "a=b")
             .output()
             .unwrap();
         assert!(done.status.success(), "{done:?}");
@@ -111,6 +125,32 @@ fn without_forge_the_error_says_how_to_install_it() {
     assert_eq!(
         Package::in_a_checkout("no-forge").error(),
         "`forge` is missing. Run `curl -L https://foundry.paradigm.xyz | bash && foundryup`"
+    );
+}
+
+#[test]
+fn a_contract_that_does_not_compile_is_named_with_its_place() {
+    let said = "Error: Compiler run failed:
+Error (7576): Undeclared identifier.
+ --> contracts/A.sol:3:68:
+  |
+3 | contract A { function a() external { b(); } }";
+    let package = Package::in_a_checkout("no-compile")
+        .with_forge(&format!("echo '{said}' >&2\nexit 1"));
+    assert_eq!(
+        package.error(),
+        "`forge build` failed: Error (7576): Undeclared identifier. --> contracts/A.sol:3:68:"
+    );
+}
+
+#[test]
+fn forge_gets_none_of_the_callers_settings_and_leaves_the_tests_out() {
+    let package = Package::in_a_checkout("settings").with_forge(
+        "echo \"error: ${FOUNDRY_PROFILE-none} ${DAPP_REMAPPINGS-none} $*\" >&2\nexit 1",
+    );
+    assert_eq!(
+        package.error(),
+        "`forge build` failed: error: none none build --color never --skip *.t.sol --skip *.s.sol"
     );
 }
 
