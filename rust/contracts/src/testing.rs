@@ -32,7 +32,7 @@ mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         StubPlatformVerifier,
-        "abi/StubPlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/StubPlatformVerifier.json")
     );
 
     // `StubPlatformVerifier.StubPayload`, which its ABI leaves out. The anvil
