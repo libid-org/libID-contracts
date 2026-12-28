@@ -91,16 +91,18 @@ pub fn factory_proxy_salt() -> B256 {
     keccak256("libid.factory.v1")
 }
 
-/// The frozen implementation init code: LibidFactory's creation code, no
-/// constructor args.
-pub fn factory_impl_init_code(artifacts: &Artifacts) -> Result<Bytes> {
-    artifacts.bytecode("LibidFactory")
-}
+impl Artifacts {
+    /// The frozen implementation init code: LibidFactory's creation code, no
+    /// constructor args.
+    pub fn factory_impl_init_code(&self) -> Result<Bytes> {
+        self.bytecode("LibidFactory")
+    }
 
-/// Where the factory implementation lands.
-pub fn predict_factory_impl_address(artifacts: &Artifacts) -> Result<Address> {
-    let init_code = factory_impl_init_code(artifacts)?;
-    Ok(CREATE2_DEPLOYER.create2(factory_impl_salt(), keccak256(&init_code)))
+    /// Where the factory implementation lands.
+    pub fn factory_impl_address(&self) -> Result<Address> {
+        let init_code = self.factory_impl_init_code()?;
+        Ok(CREATE2_DEPLOYER.create2(factory_impl_salt(), keccak256(&init_code)))
+    }
 }
 
 /// The factory of one environment, pinned by its genesis admin: the deployer
@@ -120,7 +122,7 @@ impl FactoryGenesis {
     /// produces the same bytes (asserted against the vendored artifacts by
     /// the Solidity tests).
     pub fn proxy_init_code(&self, artifacts: &Artifacts) -> Result<Bytes> {
-        let impl_addr = predict_factory_impl_address(artifacts)?;
+        let impl_addr = artifacts.factory_impl_address()?;
         let init_data = LibidFactory::initializeCall { owner_: self.admin }.abi_encode();
         let mut code = artifacts.bytecode("ERC1967Proxy")?.to_vec();
         code.extend_from_slice(&(impl_addr, Bytes::from(init_data)).abi_encode_params());
@@ -157,7 +159,7 @@ impl FactoryGenesis {
 
         ensure_create2_deployer(provider).await?;
 
-        let impl_addr = predict_factory_impl_address(artifacts)?;
+        let impl_addr = artifacts.factory_impl_address()?;
         let impl_code =
             provider
                 .get_code_at(impl_addr)
@@ -171,7 +173,7 @@ impl FactoryGenesis {
             deploy_via_create2(
                 provider,
                 factory_impl_salt(),
-                &factory_impl_init_code(artifacts)?,
+                &artifacts.factory_impl_init_code()?,
                 impl_addr,
                 "LibidFactory (impl)",
                 None,

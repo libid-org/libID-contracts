@@ -35,6 +35,7 @@ pub mod bind_error;
 mod bind_route;
 pub mod bindings;
 pub mod circuits;
+mod covered;
 pub mod deploy;
 mod error;
 pub mod factory;

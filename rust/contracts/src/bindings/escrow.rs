@@ -2,31 +2,27 @@
 //! compiled artifact: value held against a handle node until its holder claims
 //! it, refundable by its sender from its `refundableAt` until then.
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         HandleEscrow,
-        "abi/HandleEscrow.json"
+        concat!(env!("OUT_DIR"), "/abi/HandleEscrow.json")
     );
 }
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod legacy_events {
     alloy::sol!(
         #[sol(all_derives)]
         IHandleEscrowLegacyEvents,
-        "abi/IHandleEscrowLegacyEvents.json"
+        concat!(env!("OUT_DIR"), "/abi/IHandleEscrowLegacyEvents.json")
     );
 }
 

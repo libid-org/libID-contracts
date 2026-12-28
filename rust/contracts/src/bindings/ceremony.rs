@@ -4,34 +4,22 @@
 //! [`platform_verifier`](crate::platform_verifier) builds a Platform Verifier
 //! initializer and checks its rules.
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod notary_service {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         NotaryService,
-        "abi/NotaryService.json"
+        concat!(env!("OUT_DIR"), "/abi/NotaryService.json")
     );
 }
 
 /// `ceremony/NotaryService.sol`: authenticates one attestation for one fee.
 pub use notary_service::NotaryService;
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod proof_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         CeremonyProofVerifier,
-        "abi/CeremonyProofVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/CeremonyProofVerifier.json")
     );
 }
 
@@ -39,17 +27,11 @@ mod proof_verifier {
 /// Platform Verifier answers for a `(platformId, verifierVersion)` pair.
 pub use proof_verifier::CeremonyProofVerifier;
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod jwt_roots {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         JwtRoots,
-        "abi/JwtRootsBase.json"
+        concat!(env!("OUT_DIR"), "/abi/JwtRootsBase.json")
     );
 }
 
@@ -63,17 +45,11 @@ pub use jwt_roots::JwtRoots as GoogleJwtRoots;
 /// returns it.
 pub use jwt_roots::JwtRootsBase;
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod i_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         IPlatformVerifier,
-        "abi/IPlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/IPlatformVerifier.json")
     );
 }
 
@@ -81,17 +57,11 @@ mod i_platform_verifier {
 /// Platform Verifier, `platformId()` among it.
 pub use i_platform_verifier::IPlatformVerifier;
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod platform_verifier_base {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         PlatformVerifierBase,
-        "abi/PlatformVerifierBase.json"
+        concat!(env!("OUT_DIR"), "/abi/PlatformVerifierBase.json")
     );
 }
 
@@ -99,85 +69,55 @@ mod platform_verifier_base {
 /// Verifier holds, `circuitCodehash()` among them.
 pub use platform_verifier_base::PlatformVerifierBase;
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod x_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         XPlatformVerifier,
-        "abi/XPlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/XPlatformVerifier.json")
     );
 }
 
 /// `ceremony/XPlatformVerifier.sol`: the `x/v1` profile.
 pub use x_platform_verifier::XPlatformVerifier;
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod github_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         GitHubPlatformVerifier,
-        "abi/GitHubPlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/GitHubPlatformVerifier.json")
     );
 }
 
 /// `ceremony/GitHubPlatformVerifier.sol`: the `github/v1` profile.
 pub use github_platform_verifier::GitHubPlatformVerifier;
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod google_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         GooglePlatformVerifier,
-        "abi/GooglePlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/GooglePlatformVerifier.json")
     );
 }
 
 /// `ceremony/GooglePlatformVerifier.sol`: the `google/v1` profile.
 pub use google_platform_verifier::GooglePlatformVerifier;
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod telegram_platform_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         TelegramPlatformVerifier,
-        "abi/TelegramPlatformVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/TelegramPlatformVerifier.json")
     );
 }
 
 /// `ceremony/TelegramPlatformVerifier.sol`: the `telegram/v1` profile.
 pub use telegram_platform_verifier::TelegramPlatformVerifier;
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod payloads {
     alloy::sol!(
         #[sol(all_derives)]
         ICeremonyPayloads,
-        "abi/ICeremonyPayloads.json"
+        concat!(env!("OUT_DIR"), "/abi/ICeremonyPayloads.json")
     );
 }
 

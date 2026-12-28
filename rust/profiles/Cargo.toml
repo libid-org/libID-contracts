@@ -10,6 +10,9 @@ keywords = ["ethereum", "identity", "oauth", "tlsnotary"]
 categories = ["cryptography::cryptocurrencies"]
 include = ["src/**", "README.md"]
 
+[lints]
+workspace = true
+
 # Callers hash a platform name into its id, so keccak is a dev-dependency.
 [dependencies]
 

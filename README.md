@@ -46,22 +46,24 @@ forge build
 forge test
 ```
 
+The Rust crates need none of these steps: `cargo build` in `rust/` brings the libraries and the verifiers, and has
+forge compile the contracts in a folder of its own. A build without a network needs three things there before: the
+libraries, solc 0.8.33, and the circuits' release in the folder that `LIBID_CIRCUITS_FOLDER` names.
+
 The Honk verifiers and the platform table are gitignored and downloaded from
 the pinned [libID-circuits](https://github.com/libid-org/libID-circuits)
 release (see [Circuit verifiers](#circuit-verifiers)). The vendor script needs
-curl, jq, tar, forge, cast, cmp and shasum or sha256sum. Two more gitignored trees are generated from
-`forge build`; regenerate them after any change to a contract they cover:
+curl, jq, tar, forge, cast, cmp and shasum or sha256sum. The TypeScript package reads trees that are generated from
+`forge build` and gitignored; regenerate them after any change to a contract they cover:
 
 ```sh
-scripts/vendor-artifacts.sh   # -> rust/contracts/artifacts (the crate embeds
-                              #    it with include_dir!; cargo fails without it)
 pnpm -C ts codegen            # -> ts/packages/contracts/src/{abis,calls}
                               #    (`pnpm -C ts build` needs them)
 ```
 
-CI's forge-build action vendors the verifiers before every build, and every
-job that compiles the crate or the package regenerates its tree, so the
-published crate and npm package carry the generated output.
+CI's forge-build action vendors the verifiers before every build. Before a release
+`scripts/crate-files.sh` lays the crate's files beside its manifest, so the published
+crate and npm package carry the generated output.
 
 ## Handle vectors
 
@@ -160,7 +162,7 @@ gh release create v0.2.0 --title "v0.2.0" --generate-notes
 ```
 
 Publishing the release triggers CI's release jobs. The publish dry-run job
-builds the release without a registry token: it vendors the artifacts, packages
+builds the release without a registry token: it lays the crate's files, packages
 the three crates and the npm tarball, and uploads them for the jobs below.
 
 1. `verify-tag`: the tag must equal the version in every manifest. The

@@ -1,17 +1,11 @@
 //! Bindings for the deterministic deployment factory
 //! (`solidity/contracts/factory/`), read from the compiled artifact.
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         LibidFactory,
-        "abi/LibidFactory.json"
+        concat!(env!("OUT_DIR"), "/abi/LibidFactory.json")
     );
 }
 

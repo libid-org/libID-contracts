@@ -1,31 +1,19 @@
 //! Bindings for the bb-generated UltraHonk verifiers in
 //! `solidity/contracts/circuits`, read from the compiled artifacts.
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod honk_verifier {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         HonkVerifier,
-        "abi/IVerifier.json"
+        concat!(env!("OUT_DIR"), "/abi/IVerifier.json")
     );
 }
 
-#[allow(
-    clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
-)]
 mod honk_verifier_errors {
     alloy::sol!(
         #[sol(all_derives)]
         IHonkVerifierErrors,
-        "abi/IHonkVerifierErrors.json"
+        concat!(env!("OUT_DIR"), "/abi/IHonkVerifierErrors.json")
     );
 }
 

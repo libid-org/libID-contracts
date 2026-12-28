@@ -7,22 +7,21 @@
 //! allows, and logs `BindFee` for every bind, with `DiscountedBind` beside a
 //! discounted one.
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     missing_docs,
-    non_camel_case_types,
-    unused_attributes
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives)]
         ReferralSplitter,
-        "abi/ReferralSplitter.json"
+        concat!(env!("OUT_DIR"), "/abi/ReferralSplitter.json")
     );
     alloy::sol!(
         #[sol(rpc, all_derives)]
         ReferralSplitterV2,
-        "abi/ReferralSplitterV2.json"
+        concat!(env!("OUT_DIR"), "/abi/ReferralSplitterV2.json")
     );
 }
 

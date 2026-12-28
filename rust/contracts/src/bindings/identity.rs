@@ -2,17 +2,15 @@
 //! from the compiled artifact. Nodes are `SHA256(tag || value)`;
 //! `libid_identity` computes them off chain.
 
-#[allow(
+#[expect(
     clippy::too_many_arguments,
-    missing_docs,
-    non_camel_case_types,
-    unused_attributes
+    reason = "`alloy::sol!` writes this code from the ABI"
 )]
 mod inner {
     alloy::sol!(
         #[sol(rpc, all_derives, extra_derives(serde::Serialize, serde::Deserialize))]
         IdentityRegistry,
-        "abi/IdentityRegistry.json"
+        concat!(env!("OUT_DIR"), "/abi/IdentityRegistry.json")
     );
 }
 
