@@ -426,4 +426,21 @@ fn a_build_that_goes_on_gives_the_bytes_of_one_from_none() {
             "artifacts/IdentityRegistry.sol/IdentityRegistry.json"
         ]
     );
+
+    // The build before made an artifact of the contract that is gone now.
+    let file = package
+        .root
+        .join("solidity/contracts/ens/HandleResolver.sol");
+    let text = fs::read_to_string(&file).unwrap();
+    fs::write(
+        file,
+        text.replace("contract HandleResolver ", "contract Renamed "),
+    )
+    .unwrap();
+    let said = package.build_into("kept", programs);
+    assert!(
+        said.iter()
+            .any(|line| line == "cargo::error=HandleResolver.sol holds no HandleResolver"),
+        "{said:?}"
+    );
 }
