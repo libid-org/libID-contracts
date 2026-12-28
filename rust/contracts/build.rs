@@ -5,7 +5,10 @@
 //! from the pinned release. The published crate holds the three folders ready, and they are copied.
 
 use std::{
-    collections::BTreeMap,
+    collections::{
+        BTreeMap,
+        BTreeSet,
+    },
     env,
     error::Error,
     fmt::{
@@ -176,7 +179,7 @@ impl Build {
         let work = self.lay(solidity, &circuits)?;
         self.bring_verifiers(&work.join("contracts/circuits"), &circuits)?;
         forge(&work)?;
-        let made = Made(work.join("out"));
+        let made = Made::by_forge(&work)?;
         for (folder, contracts) in [
             ("artifacts", COVERED),
             ("artifacts-testing", TESTING_COVERED),
@@ -362,8 +365,31 @@ fn tell(done: Output, program: &str) -> Result<()> {
     Err(format!("`{program}` failed: {error}{place}").into())
 }
 
-/// What forge made.
-struct Made(PathBuf);
+/// What forge made of the contracts as they are now.
+struct Made {
+    out: PathBuf,
+    /// The path of each artifact below `out`. An earlier one of a contract that is gone lies there too, and is not named.
+    named: BTreeSet<PathBuf>,
+}
+
+/// Forge's own record of what it compiled.
+#[derive(Deserialize)]
+struct Cache {
+    files: BTreeMap<PathBuf, Compiled>,
+}
+
+type ByProfile = BTreeMap<String, Stored>;
+
+#[derive(Deserialize)]
+struct Compiled {
+    /// By contract, version of solc and profile.
+    artifacts: BTreeMap<String, BTreeMap<String, ByProfile>>,
+}
+
+#[derive(Deserialize)]
+struct Stored {
+    path: PathBuf,
+}
 
 /// What the crate needs of forge's file for one contract.
 #[derive(Deserialize)]
@@ -421,9 +447,31 @@ struct Deployable {
 }
 
 impl Made {
+    fn by_forge(work: &Path) -> Result<Made> {
+        let cache = fs::read(work.join("cache/solidity-files-cache.json"))
+            .map_err(|error| format!("forge's cache: {error}"))?;
+        let cache: Cache = serde_json::from_slice(&cache)
+            .map_err(|error| format!("forge's cache: {error}"))?;
+        let contracts = cache
+            .files
+            .into_values()
+            .flat_map(|file| file.artifacts.into_values());
+        let stored = contracts
+            .flat_map(BTreeMap::into_values)
+            .flat_map(BTreeMap::into_values);
+        Ok(Made {
+            out: work.join("out"),
+            named: stored.map(|artifact| artifact.path).collect(),
+        })
+    }
+
     fn artifact(&self, file: &str, contract: &str) -> Result<Artifact> {
-        let path = self.0.join(format!("{file}.sol/{contract}.json"));
-        let text = fs::read(&path).map_err(|error| format!("{file}.sol: {error}"))?;
+        let path = PathBuf::from(format!("{file}.sol/{contract}.json"));
+        if !self.named.contains(&path) {
+            return Err(format!("{file}.sol holds no {contract}").into());
+        }
+        let text = fs::read(self.out.join(path))
+            .map_err(|error| format!("{file}.sol: {error}"))?;
         Ok(serde_json::from_slice(&text)?)
     }
 }
