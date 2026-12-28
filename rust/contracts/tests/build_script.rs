@@ -1,8 +1,10 @@
 //! Runs the compiled `build.rs` on small packages: what it says where the machine lacks something, and what makes
-//! cargo run it again. None of them needs forge or a network.
+//! cargo run it again. Those need neither forge nor a network. One compiles this repository's contracts by forge.
 
 use std::{
+    collections::BTreeMap,
     env,
+    ffi::OsStr,
     fs::{
         self,
         Permissions,
@@ -51,6 +53,56 @@ impl Package {
             )
     }
 
+    /// One with this repository's contracts, as this crate's own build laid them.
+    fn of_this_repository(name: &str) -> Package {
+        let package = Package::new(name);
+        let laid = Path::new(env!("OUT_DIR")).join("solidity");
+        let solidity = package.root.join("solidity");
+        fs::create_dir(&solidity).unwrap();
+        for part in [
+            "contracts",
+            "lib",
+            "script",
+            "foundry.toml",
+            "remappings.txt",
+        ] {
+            let mut copy = Command::new("cp");
+            let copied = copy.arg("-R").arg(laid.join(part)).arg(&solidity).status();
+            assert!(copied.unwrap().success());
+        }
+        package
+    }
+
+    /// Gives the contract in `file` one more function.
+    fn grow(&self, file: &str) {
+        let file = self.root.join("solidity/contracts").join(file);
+        let text = fs::read_to_string(&file).unwrap();
+        let text = text.trim_end().strip_suffix('}').unwrap();
+        let more = "function grown() external pure returns (uint256) { return 7; }";
+        fs::write(file, format!("{text}\n{more}\n}}\n")).unwrap();
+    }
+
+    /// What the crate embeds of the build in `out`, each file with its text.
+    fn embedded(&self, out: &str) -> BTreeMap<PathBuf, String> {
+        let out = self.root.join(out);
+        let mut folders = ["artifacts", "artifacts-testing", "abi"]
+            .map(|one| out.join(one))
+            .to_vec();
+        let mut files = BTreeMap::new();
+        while let Some(folder) = folders.pop() {
+            for entry in fs::read_dir(folder).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else {
+                    let name = path.strip_prefix(&out).unwrap().to_owned();
+                    files.insert(name, fs::read_to_string(path).unwrap());
+                }
+            }
+        }
+        files
+    }
+
     fn with(self, file: &str, text: &str) -> Package {
         let file = self.root.join(file);
         fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -60,9 +112,14 @@ impl Package {
 
     /// With `script` as its forge.
     fn with_forge(self, script: &str) -> Package {
-        let package = self.with("programs/forge", &format!("#!/bin/sh\n{script}\n"));
-        let forge = package.root.join("programs/forge");
-        fs::set_permissions(forge, Permissions::from_mode(0o755)).unwrap();
+        self.with_program("forge", script)
+    }
+
+    fn with_program(self, name: &str, script: &str) -> Package {
+        let program = format!("programs/{name}");
+        let package = self.with(&program, &format!("#!/bin/sh\n{script}\n"));
+        let program = package.root.join(program);
+        fs::set_permissions(program, Permissions::from_mode(0o755)).unwrap();
         package
     }
 
@@ -73,11 +130,25 @@ impl Package {
 
     /// The lines that the build script gives cargo, with no program on its path.
     fn build(&self) -> Vec<String> {
+        self.build_as("debug")
+    }
+
+    /// The same for the cargo profile `profile`.
+    fn build_as(&self, profile: &str) -> Vec<String> {
+        let programs = self.root.join("programs");
+        self.build_into("out", (programs.as_os_str(), profile))
+    }
+
+    /// The same for the folder `out`, with the programs of `path`.
+    fn build_into(&self, out: &str, (path, profile): (&OsStr, &str)) -> Vec<String> {
+        let out = self.root.join(out);
+        fs::create_dir_all(&out).unwrap();
         let done = Command::new(env!("BUILD_SCRIPT"))
             .env("CARGO_MANIFEST_DIR", self.root.join("rust/contracts"))
-            .env("OUT_DIR", self.root.join("out"))
+            .env("OUT_DIR", out)
             .env("LIBID_CIRCUITS_FOLDER", self.root.join("circuits"))
-            .env("PATH", self.root.join("programs"))
+            .env("PATH", path)
+            .env("PROFILE", profile)
             .env("FOUNDRY_PROFILE", "gas")
             .env("DAPP_REMAPPINGS", "a=b")
             .output()
@@ -179,6 +250,29 @@ fn an_empty_library_that_git_does_not_bring_is_named() {
 }
 
 #[test]
+fn a_library_at_another_commit_than_the_pinned_one_is_named() {
+    let said = Package::in_a_checkout("moved-library")
+        .with_program(
+            "git",
+            "[ \"$*\" = 'submodule status -- lib' ] || exit 1
+echo '+0a1b lib/moved (v5.0.0)'
+echo ' 2c3d lib/pinned (v1.9.0)'
+echo '-4e5f lib/unknown'",
+        )
+        .build();
+    let warnings: Vec<_> = said
+        .iter()
+        .filter_map(|line| line.strip_prefix("cargo::warning="))
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            "lib/moved is not at the commit that the checkout pins. Run `git submodule update`"
+        ]
+    );
+}
+
+#[test]
 fn a_release_that_cannot_be_downloaded_is_named_with_its_address() {
     let package = Package::in_a_checkout("no-release")
         .without("solidity/contracts/circuits/OneHonkVerifier.sol");
@@ -249,6 +343,87 @@ fn only_the_contracts_forge_s_settings_and_the_script_make_it_run_again() {
             watched("lib"),
             watched("foundry.toml"),
             watched("remappings.txt"),
+        ]
+    );
+}
+
+#[test]
+fn forge_goes_on_unless_a_build_ships_or_more_changed_than_contracts() {
+    // It says whether a run before it left its cache there.
+    let package = Package::in_a_checkout("begins").with_forge(
+        "[ -e cache ] && said='it goes on' || said='from none'\n: > cache\necho \"error: $said\" >&2\nexit 1",
+    );
+    let goes_on = |package: &Package| match package.error().as_str() {
+        "`forge build` failed: error: it goes on" => true,
+        "`forge build` failed: error: from none" => false,
+        other => panic!("{other}"),
+    };
+    assert!(!goes_on(&package), "the first build");
+    assert!(goes_on(&package), "nothing changed");
+    let mut package = package.with("solidity/contracts/A.sol", "contract A {}");
+    assert!(goes_on(&package), "a contract more");
+    package = package.with("solidity/contracts/A.sol", "contract A { }");
+    assert!(goes_on(&package), "a contract changed");
+    let laid = package.root.join("out/solidity/contracts/A.sol");
+    assert_eq!(fs::read_to_string(laid).unwrap(), "contract A { }");
+    package = package.with("solidity/snapshots/A.json", "{}");
+    package.build();
+    package = package.with("solidity/snapshots/A.json", "{ }");
+    assert!(goes_on(&package), "a file that decides on no contract");
+    package = package.without("solidity/contracts/A.sol");
+    assert!(!goes_on(&package), "a contract is gone");
+    for (file, text) in [
+        ("solidity/foundry.toml", "[profile.default]"),
+        ("solidity/remappings.txt", "a/=lib/a/"),
+        (
+            "solidity/contracts/circuits/circuits.json",
+            &format!("{PIN}\n"),
+        ),
+    ] {
+        package = package.with(file, text);
+        assert!(!goes_on(&package), "{file}");
+        assert!(goes_on(&package), "{file} again");
+    }
+    let shipped = package.build_as("release");
+    assert!(
+        shipped.iter().any(|line| line.ends_with("from none")),
+        "{shipped:?}"
+    );
+}
+
+#[test]
+fn a_build_that_goes_on_gives_the_bytes_of_one_from_none() {
+    let path = env::var_os("PATH").unwrap();
+    let programs = (path.as_os_str(), "debug");
+    let package = Package::of_this_repository("goes-on");
+    package.build_into("kept", programs);
+    let before = package.embedded("kept");
+    let made = |contract| {
+        let file = format!("kept/solidity/out/{contract}.sol/{contract}.json");
+        let file = package.root.join(file).metadata().unwrap();
+        file.modified().unwrap()
+    };
+    let untouched = made("HandleEscrow");
+    package.grow("identity/IdentityRegistry.sol");
+    package.build_into("kept", programs);
+    let kept = package.embedded("kept");
+    assert_eq!(made("HandleEscrow"), untouched, "forge compiled it again");
+    package.build_into("fresh", programs);
+    let fresh = package.embedded("fresh");
+    let differ = |other: &BTreeMap<PathBuf, String>| -> Vec<_> {
+        let differing = fresh
+            .iter()
+            .filter(|(name, text)| other.get(*name) != Some(*text));
+        differing
+            .map(|(name, _)| name.display().to_string())
+            .collect()
+    };
+    assert_eq!(differ(&kept), Vec::<String>::new());
+    assert_eq!(
+        differ(&before),
+        [
+            "abi/IdentityRegistry.json",
+            "artifacts/IdentityRegistry.sol/IdentityRegistry.json"
         ]
     );
 }

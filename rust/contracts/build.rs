@@ -70,6 +70,10 @@ const ABIS: &[(&str, &str)] = &[
 /// Names the folder of the circuits' releases, each file under its own name; without it one below `OUT_DIR` serves.
 const CIRCUITS_FOLDER: &str = "LIBID_CIRCUITS_FOLDER";
 const RELEASES: &str = "https://github.com/libid-org/libID-circuits/releases/download";
+/// What forge and git keep beside the contracts.
+const NOT_LAID: [&str; 4] = ["out", "cache", "broadcast", ".git"];
+/// The files that decide on more than one contract: forge's settings, a library's too, and the pin of the circuits.
+const SETTINGS: [&str; 3] = ["foundry.toml", "remappings.txt", "circuits.json"];
 /// The pin of the circuits' release, below `solidity/`. This repository alone has it: a vendored crate can stand beside
 /// a `solidity/` of its user.
 const PIN: &str = "contracts/circuits/circuits.json";
@@ -167,13 +171,10 @@ impl Build {
                 solidity.join(source).display()
             );
         }
-        // Forge may give other bytecode where it goes on from an earlier output, so it begins from none.
-        let work = self.out.join("solidity");
-        remove(&work)?;
-        copy(solidity, &work, &["out", "cache", "broadcast", ".git"])?;
-        let circuits = work.join("contracts/circuits");
-        let pin = fs::read(work.join(PIN))?;
-        self.bring_verifiers(&circuits, &serde_json::from_slice(&pin)?)?;
+        let pin = fs::read(solidity.join(PIN))?;
+        let circuits: Pin = serde_json::from_slice(&pin)?;
+        let work = self.lay(solidity, &circuits)?;
+        self.bring_verifiers(&work.join("contracts/circuits"), &circuits)?;
         forge(&work)?;
         let made = Made(work.join("out"));
         for (folder, contracts) in [
@@ -192,7 +193,24 @@ impl Build {
             let to = self.out.join(format!("abi/{contract}.json"));
             write(&to, &made.artifact(file, contract)?.abi)?;
         }
-        Ok(remove(&work)?)
+        Ok(())
+    }
+
+    /// Lays `solidity` below `OUT_DIR`. Forge goes on there from what it made before, and compiles what changed alone. A
+    /// build that ships begins from none, and so does one after a change of `SETTINGS` or without a file of before.
+    fn lay(&self, solidity: &Path, pin: &Pin) -> Result<PathBuf> {
+        let work = self.out.join("solidity");
+        let ships = env::var("PROFILE")? == "release";
+        // The verifiers lie there too, brought by an earlier build.
+        let verifiers = pin.circuits.values();
+        let mut theirs: Vec<_> =
+            verifiers.map(|of| format!("{}.sol", of.contract)).collect();
+        theirs.extend(NOT_LAID.map(str::to_owned));
+        if ships || !work.is_dir() || !mirror(solidity, &work, &theirs)? {
+            remove(&work)?;
+            copy(solidity, &work, &NOT_LAID)?;
+        }
+        Ok(work)
     }
 
     /// Checks out the submodules where one is empty, as a plain `git clone` leaves them.
@@ -202,6 +220,7 @@ impl Build {
             empty |= fs::read_dir(library?.path())?.next().is_none();
         }
         if !empty {
+            warn_of_other_commits(solidity);
             return Ok(());
         }
         let update = ["submodule", "update", "--init", "--", "lib"];
@@ -257,6 +276,24 @@ impl Build {
             remove(&unpacked)?;
         }
         Ok(())
+    }
+}
+
+/// Names each library that stands at another commit than the checkout pins, as after a pull that moved its pin: its
+/// contracts compile to other bytecode. Without git nothing can tell.
+fn warn_of_other_commits(solidity: &Path) {
+    let status = Command::new("git")
+        .args(["submodule", "status", "--", "lib"])
+        .current_dir(solidity)
+        .output();
+    let said = status.map(|done| done.stdout).unwrap_or_default();
+    for line in String::from_utf8_lossy(&said).lines() {
+        let library = line.strip_prefix('+').and_then(|at| at.split(' ').nth(1));
+        if let Some(library) = library {
+            println!(
+                "cargo::warning={library} is not at the commit that the checkout pins. Run `git submodule update`"
+            );
+        }
     }
 }
 
@@ -416,6 +453,40 @@ fn remove(path: &Path) -> io::Result<()> {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
+}
+
+/// Brings the files in `to` to those in `from`, and writes only what differs. False where one of `SETTINGS` differs, or a
+/// file is gone from `from` that `theirs` doesn't name: `to` is then of no use.
+fn mirror(from: &Path, to: &Path, theirs: &[String]) -> Result<bool> {
+    for entry in fs::read_dir(to)? {
+        let name = entry?.file_name();
+        if !from.join(&name).exists() && !theirs.iter().any(|one| name == **one) {
+            return Ok(false);
+        }
+    }
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let (from, to) = (entry.path(), to.join(&name));
+        if NOT_LAID.iter().any(|one| name == *one) || !from.exists() {
+            continue;
+        }
+        if from.is_dir() {
+            if !to.is_dir() || !mirror(&from, &to, theirs)? {
+                return Ok(false);
+            }
+            continue;
+        }
+        let text = fs::read(&from)?;
+        if fs::read(&to).is_ok_and(|laid| laid == text) {
+            continue;
+        }
+        if SETTINGS.iter().any(|one| name == *one) {
+            return Ok(false);
+        }
+        fs::write(&to, text)?;
+    }
+    Ok(true)
 }
 
 /// Copies the folder `from`, without what `but` names in any folder.

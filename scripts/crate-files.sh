@@ -8,6 +8,8 @@
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../rust"
+# What ships is compiled from none: this takes away what earlier builds left forge to go on from.
+cargo clean --locked -p libid-contracts
 out=$(cargo build --locked -p libid-contracts --message-format=json-render-diagnostics |
     jq -r 'select(.reason == "build-script-executed")
         | select(.package_id | contains("libid-contracts") or contains("/rust/contracts#"))
