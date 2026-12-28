@@ -279,11 +279,13 @@ fn download(address: &str, to: &Path) -> Result<()> {
     .into())
 }
 
-/// Compiles all contracts in `folder` by the default profile, whatever the caller's settings.
+/// Compiles the contracts in `folder` by the default profile, whatever the caller's settings. The Solidity tests and
+/// scripts, which take forge most of its time, stay out: each contract's bytecode is the same without them.
 fn forge(folder: &Path) -> Result<()> {
     let mut build = Command::new("forge");
     build
         .args(["build", "--color", "never"])
+        .args(["--skip", "*.t.sol", "--skip", "*.s.sol"])
         .current_dir(folder);
     for (name, _) in env::vars_os() {
         let of_forge = name.to_string_lossy();
