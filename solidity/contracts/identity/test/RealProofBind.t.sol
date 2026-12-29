@@ -8,27 +8,22 @@ import {AttestationBuilder} from "../../ceremony/test/AttestationBuilder.sol";
 import {HonkStub} from "../../ceremony/test/HonkStub.sol";
 import {TrustingJwtRoots} from "../../ceremony/test/TrustingJwtRoots.sol";
 import {CeremonyProfile} from "../../ceremony/CeremonyProfile.sol";
-import {CeremonyProofVerifier} from "../../ceremony/CeremonyProofVerifier.sol";
 import {GitHubPlatformVerifier} from "../../ceremony/GitHubPlatformVerifier.sol";
 import {GooglePlatformVerifier, IJwtRoots, OidcPlatformVerifierBase} from "../../ceremony/GooglePlatformVerifier.sol";
 import {INotaryService} from "../../ceremony/INotaryService.sol";
-import {IPlatformVerifier} from "../../ceremony/IPlatformVerifier.sol";
-import {IProofVerifier} from "../../ceremony/IProofVerifier.sol";
 import {NotaryService} from "../../ceremony/NotaryService.sol";
 import {IHonkVerifier} from "../../ceremony/PlatformVerifierBase.sol";
 import {XPlatformVerifier} from "../../ceremony/XPlatformVerifier.sol";
 import {IdentityRegistry} from "../IdentityRegistry.sol";
 import {IHandleReveal} from "../../handles/IHandleReveal.sol";
 import {PrivacyScan} from "./PrivacyScan.sol";
+import {RegistrySuite} from "./RegistrySuite.t.sol";
 import {TestNodes} from "./TestNodes.sol";
 import {TlsNotaryVerifierBase} from "../../ceremony/TlsNotaryVerifierBase.sol";
 
 /// @notice A platform's identity bound through the whole deployed stack with a real proof.
 /// @dev Each fixture's Authorized Transaction Data is the registry's own `abi.encode(0xBEEF)`.
-abstract contract RealProofBindBase is PrivacyScan {
-    IdentityRegistry registry;
-    CeremonyProofVerifier proofVerifier;
-
+abstract contract RealProofBindBase is RegistrySuite, PrivacyScan {
     address constant OWNER = address(0xA11CE);
     address constant BINDER = address(0xBEEF);
 
@@ -55,22 +50,8 @@ abstract contract RealProofBindBase is PrivacyScan {
 
     /// The Proof Verifier and the registry, with `verifier` as version 1.
     function _deployStack(address verifier) internal {
-        proofVerifier = CeremonyProofVerifier(
-            address(
-                new ERC1967Proxy(
-                    address(new CeremonyProofVerifier()), abi.encodeCall(CeremonyProofVerifier.initialize, (OWNER))
-                )
-            )
-        );
-        registry = IdentityRegistry(
-            address(
-                new ERC1967Proxy(address(new IdentityRegistry()), abi.encodeCall(IdentityRegistry.initialize, (OWNER)))
-            )
-        );
-        vm.startPrank(OWNER);
-        proofVerifier.setVerifier(_platform(), 1, IPlatformVerifier(verifier));
-        registry.setProofVerifier(IProofVerifier(address(proofVerifier)));
-        vm.stopPrank();
+        _deployRegistry(OWNER);
+        _enable(OWNER, _platform(), verifier);
         vm.deal(BINDER, 1 ether);
         vm.deal(address(0xCAFE), 1 ether);
     }
@@ -119,14 +100,6 @@ abstract contract RealProofBindBase is PrivacyScan {
         registry.bindPrivately{value: value}(_platform(), 1, payload, 0, address(0));
         assertEq(registry.resolveId(_idNode()), BINDER);
         assertEq(_nameOn(BINDER, _platform()), "");
-    }
-
-    /// The holder's name if it is on `platformId`; a name on another platform fails the test.
-    function _nameOn(address holder, bytes32 platformId) internal view returns (string memory handle) {
-        bytes32 on;
-        (on, handle) = registry.primaryHandleOf(holder);
-        if (bytes(handle).length == 0) assertEq(on, bytes32(0), "a platform without a name");
-        else assertEq(on, platformId, "the name is on another platform");
     }
 
     function _reached(Vm.AccountAccess[] memory accesses, address account) internal pure returns (bool) {
@@ -213,13 +186,7 @@ abstract contract RealTlsNotaryBind is RealProofBindBase {
     /// The fixture's payload, naming its own transaction data.
     function _payload() internal view override returns (bytes memory) {
         string memory session = vm.readFile(_session());
-        TlsNotaryVerifierBase.TlsNotaryProof memory p;
-        p.ceremonyVersion = uint16(vm.parseJsonUint(session, ".ceremony_version"));
-        p.operationDomain = vm.parseJsonBytes32(session, ".operation_domain");
-        p.authorizationNonce = vm.parseJsonBytes32(session, ".authorization_nonce");
-        p.transactionData = vm.parseJsonBytes(session, ".transaction_data");
-        p.tokenSession = AttestationBuilder.fixtureSession(session, ".token");
-        p.identitySession = AttestationBuilder.fixtureSession(session, ".identity");
+        TlsNotaryVerifierBase.TlsNotaryProof memory p = AttestationBuilder.fixturePayload(session);
         p.idNode = _idNode();
         p.handleNode = _handleNode();
         p.proof = vm.parseJsonBytes(vm.readFile(_proofFile()), ".proof");

@@ -104,13 +104,7 @@ contract ClaimVerificationGasTest is Test {
         string memory proof = vm.readFile(proofFixture);
         bytes32[] memory inputs = vm.parseJsonBytes32Array(proof, ".public_inputs");
 
-        TlsNotaryVerifierBase.TlsNotaryProof memory p;
-        p.ceremonyVersion = uint16(vm.parseJsonUint(session, ".ceremony_version"));
-        p.operationDomain = vm.parseJsonBytes32(session, ".operation_domain");
-        p.authorizationNonce = vm.parseJsonBytes32(session, ".authorization_nonce");
-        p.transactionData = vm.parseJsonBytes(session, ".transaction_data");
-        p.tokenSession = AttestationBuilder.fixtureSession(session, ".token");
-        p.identitySession = AttestationBuilder.fixtureSession(session, ".identity");
+        TlsNotaryVerifierBase.TlsNotaryProof memory p = AttestationBuilder.fixturePayload(session);
         // The nodes the circuit output, `[high, low]` at fields 8 to 11.
         p.idNode = AttestationBuilder.nodeAt(inputs, 8);
         p.handleNode = AttestationBuilder.nodeAt(inputs, 10);

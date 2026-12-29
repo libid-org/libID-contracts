@@ -22,12 +22,32 @@ contract LimbHasher is GoogleJwtRoots {
     }
 }
 
+/// Reads a JWT roots list's rotations from the recorded logs.
+abstract contract RotationLog is Test {
+    /// The one `KeysRotated` of `list` among the recorded logs, decoded.
+    function _rotationOf(address list)
+        internal
+        view
+        returns (uint64 observedAt, string[] memory kids, bytes32[] memory moduli)
+    {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bytes32 topic = keccak256("KeysRotated(uint64,string[],bytes32[])");
+        uint256 seen;
+        for (uint256 i = 0; i < logs.length; ++i) {
+            if (logs[i].emitter != list || logs[i].topics[0] != topic) continue;
+            ++seen;
+            (observedAt, kids, moduli) = abi.decode(logs[i].data, (uint64, string[], bytes32[]));
+        }
+        assertEq(seen, 1, "one KeysRotated per rotation");
+    }
+}
+
 /// A JWT roots list fed by notarized readings of its issuer's JWKS. A test
 /// contract names the list, its authority and the keeper's request.
 ///
 /// Readings are section 4.1 sessions signed by the anvil key and checked by a
 /// real NotaryService that charges a fee.
-abstract contract JwtRootsTestBase is Test {
+abstract contract JwtRootsTestBase is RotationLog {
     JwtRootsBase roots;
     NotaryService notary;
     LimbHasher hasher;
@@ -80,16 +100,6 @@ abstract contract JwtRootsTestBase is Test {
 
     // ─── Building a reading ─────────────────────────────────────────
 
-    /// The JWKS layout: one revealed range covering the whole direction,
-    /// nothing committed.
-    function _whole(bytes memory transcript) internal pure returns (AttestationBuilder.Direction memory) {
-        return AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: transcript})),
-            commitments: AttestationBuilder.none(),
-            length: uint32(transcript.length)
-        });
-    }
-
     function _empty() internal pure returns (AttestationBuilder.Direction memory) {
         return AttestationBuilder.Direction({
             revealed: new AttestationBuilder.Range[](0), commitments: AttestationBuilder.none(), length: 0
@@ -97,7 +107,9 @@ abstract contract JwtRootsTestBase is Test {
     }
 
     function _attest(bytes memory sent, bytes memory received, uint64 createdAt) internal pure returns (bytes memory) {
-        return AttestationBuilder.encode(_authority(), createdAt, _whole(sent), _whole(received));
+        return AttestationBuilder.encode(
+            _authority(), createdAt, AttestationBuilder.whole(sent), AttestationBuilder.whole(received)
+        );
     }
 
     /// A reading of `body`, framed by `Content-Length`, observed now.
@@ -288,19 +300,6 @@ abstract contract JwtRootsTestBase is Test {
         _assertGeneration(g, 0, new bytes32[](0), label);
     }
 
-    /// The one `KeysRotated` among the recorded logs, decoded.
-    function _lastRotation() internal view returns (uint64 observedAt, string[] memory kids, bytes32[] memory moduli) {
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        bytes32 topic = keccak256("KeysRotated(uint64,string[],bytes32[])");
-        uint256 seen;
-        for (uint256 i = 0; i < logs.length; ++i) {
-            if (logs[i].emitter != address(roots) || logs[i].topics[0] != topic) continue;
-            ++seen;
-            (observedAt, kids, moduli) = abi.decode(logs[i].data, (uint64, string[], bytes32[]));
-        }
-        assertEq(seen, 1, "one KeysRotated per rotation");
-    }
-
     // ─── What a replaced set keeps ──────────────────────────────────
 
     /// A key the replacing reading dropped is trusted until two hours after the
@@ -389,7 +388,7 @@ abstract contract JwtRootsTestBase is Test {
         );
         vm.recordLogs();
         _rotate(_reading(_body(abi.encodePacked(_keysForOtherUses(), ",", bare, ",", verifies))));
-        (, string[] memory kids, bytes32[] memory moduli) = _lastRotation();
+        (, string[] memory kids, bytes32[] memory moduli) = _rotationOf(address(roots));
         assertEq(kids, _names("bare", "ops"), "the kids of the read keys alone");
         assertEq(moduli, _two(_hash("bare"), _hash("ops")));
         assertEq(_current().moduli, moduli);

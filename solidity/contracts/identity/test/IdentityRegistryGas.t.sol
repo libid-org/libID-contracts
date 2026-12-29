@@ -1,24 +1,16 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
-import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
-
 import {CeremonyProfile} from "../../ceremony/CeremonyProfile.sol";
-import {IdentityRegistry} from "../IdentityRegistry.sol";
 import {TestNodes} from "./TestNodes.sol";
-import {CeremonyProofVerifier} from "../../ceremony/CeremonyProofVerifier.sol";
-import {IPlatformVerifier} from "../../ceremony/IPlatformVerifier.sol";
-import {IProofVerifier} from "../../ceremony/IProofVerifier.sol";
 import {StubPlatformVerifier} from "./StubPlatformVerifier.sol";
+import {RegistrySuite} from "./RegistrySuite.t.sol";
 
 /// @notice A holder's write and read costs do not depend on how many identities it has.
 /// @dev Holders with four and a thousand identities run each operation from cold
 ///      storage, and the gas must match exactly. `vm.lastFrameGas` reports the
 ///      last call a helper makes.
-contract IdentityRegistryGasTest is Test {
-    IdentityRegistry internal registry;
-    CeremonyProofVerifier internal proofVerifier;
+contract IdentityRegistryGasTest is RegistrySuite {
     StubPlatformVerifier internal xVerifier;
 
     bytes32 internal constant X = CeremonyProfile.PLATFORM_X;
@@ -34,19 +26,9 @@ contract IdentityRegistryGasTest is Test {
     uint64 private clock = 1;
 
     function setUp() public {
-        IdentityRegistry impl = new IdentityRegistry();
-        registry = IdentityRegistry(
-            address(new ERC1967Proxy(address(impl), abi.encodeCall(IdentityRegistry.initialize, (owner))))
-        );
-        CeremonyProofVerifier pvImpl = new CeremonyProofVerifier();
-        proofVerifier = CeremonyProofVerifier(
-            address(new ERC1967Proxy(address(pvImpl), abi.encodeCall(CeremonyProofVerifier.initialize, (owner))))
-        );
+        _deployRegistry(owner);
         xVerifier = new StubPlatformVerifier(X, 0);
-        vm.startPrank(owner);
-        registry.setProofVerifier(IProofVerifier(address(proofVerifier)));
-        proofVerifier.setVerifier(X, V1, IPlatformVerifier(address(xVerifier)));
-        vm.stopPrank();
+        _enable(owner, X, address(xVerifier));
         vm.warp(1_000_000);
 
         for (uint256 k = 0; k < FEW; k++) {

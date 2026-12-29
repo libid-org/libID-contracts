@@ -16,11 +16,10 @@ import {PrivacyScan} from "./PrivacyScan.sol";
 import {StubPlatformVerifier} from "./StubPlatformVerifier.sol";
 import {TestNodes} from "./TestNodes.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {RegistrySuite} from "./RegistrySuite.t.sol";
 
 /// @notice The identity contract, against a stubbed Platform Verifier.
-contract IdentityRegistryTest is PrivacyScan {
-    IdentityRegistry internal registry;
-    CeremonyProofVerifier internal proofVerifier;
+contract IdentityRegistryTest is RegistrySuite, PrivacyScan {
     StubPlatformVerifier internal xVerifier;
     StubPlatformVerifier internal githubVerifier;
 
@@ -33,19 +32,11 @@ contract IdentityRegistryTest is PrivacyScan {
     address internal mallory = makeAddr("mallory");
 
     function setUp() public {
-        IdentityRegistry impl = new IdentityRegistry();
-        registry = IdentityRegistry(
-            address(new ERC1967Proxy(address(impl), abi.encodeCall(IdentityRegistry.initialize, (owner))))
-        );
-        CeremonyProofVerifier pvImpl = new CeremonyProofVerifier();
-        proofVerifier = CeremonyProofVerifier(
-            address(new ERC1967Proxy(address(pvImpl), abi.encodeCall(CeremonyProofVerifier.initialize, (owner))))
-        );
+        _deployRegistry(owner);
         xVerifier = new StubPlatformVerifier(X, 0);
         githubVerifier = new StubPlatformVerifier(GITHUB, 0);
 
         vm.startPrank(owner);
-        registry.setProofVerifier(IProofVerifier(address(proofVerifier)));
         _wire(X, address(xVerifier));
         _wire(GITHUB, address(githubVerifier));
         vm.stopPrank();
@@ -856,14 +847,6 @@ contract IdentityRegistryTest is PrivacyScan {
 
         _bind(alice, "123", "alice", 300);
         assertEq(_nameOn(alice, X), "", "the old wallet's name came back");
-    }
-
-    /// The holder's name if it is on `platformId`; a name on another platform fails the test.
-    function _nameOn(address holder, bytes32 platformId) internal view returns (string memory handle) {
-        bytes32 on;
-        (on, handle) = registry.primaryHandleOf(holder);
-        if (bytes(handle).length == 0) assertEq(on, bytes32(0), "a platform without a name");
-        else assertEq(on, platformId, "the name is on another platform");
     }
 
     /// How many logs carry this event.

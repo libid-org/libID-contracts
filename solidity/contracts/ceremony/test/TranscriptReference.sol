@@ -249,7 +249,7 @@ library RefCeremonyAttestation {
         requireCrlfLineEndings(revealed);
         _requireOneBodilessRequest(block_, revealed, length);
 
-        uint256 headers = _countNeedle(normalizeHeaderBytes(revealed));
+        uint256 headers = _occurrences(normalizeHeaderBytes(revealed), AUTHORIZATION_NEEDLE);
         if (headers != 1) revert NotOneAuthorizationHeader(headers);
 
         if (commitment.start < BEARER_PREFIX.length) revert BadBearerFraming();
@@ -309,21 +309,6 @@ library RefCeremonyAttestation {
         }
         assembly ("memory-safe") {
             mstore(out, n)
-        }
-    }
-
-    function _countNeedle(bytes memory haystack) private pure returns (uint256 count) {
-        bytes memory needle = AUTHORIZATION_NEEDLE;
-        if (haystack.length < needle.length) return 0;
-        for (uint256 i = 0; i + needle.length <= haystack.length; ++i) {
-            bool hit = true;
-            for (uint256 j = 0; j < needle.length; ++j) {
-                if (haystack[i + j] != needle[j]) {
-                    hit = false;
-                    break;
-                }
-            }
-            if (hit) ++count;
         }
     }
 

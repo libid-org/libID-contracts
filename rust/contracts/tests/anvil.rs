@@ -63,6 +63,111 @@ async fn deploy_jwt_roots(
         .unwrap()
 }
 
+/// The registry and the Proof Verifier it dispatches through, each behind a
+/// proxy `owner` owns.
+async fn deploy_registry(
+    provider: &impl Provider,
+    artifacts: &Artifacts,
+    owner: Address,
+) -> (Address, Address) {
+    let verifier_proxy = deploy_behind_proxy(
+        provider,
+        artifacts,
+        "CeremonyProofVerifier",
+        &CeremonyProofVerifier::initializeCall { owner_: owner },
+        None,
+    )
+    .await
+    .unwrap();
+    let registry_proxy = deploy_behind_proxy(
+        provider,
+        artifacts,
+        "IdentityRegistry",
+        &IdentityRegistry::initializeCall { owner_: owner },
+        None,
+    )
+    .await
+    .unwrap();
+    IdentityRegistry::new(registry_proxy, provider)
+        .setProofVerifier(verifier_proxy)
+        .send()
+        .await
+        .unwrap()
+        .get_receipt()
+        .await
+        .unwrap();
+    (registry_proxy, verifier_proxy)
+}
+
+/// A registry whose Platform Verifier for X is the stub, which charges
+/// `quote` and names the account `Alice_X`; returns both.
+#[cfg(feature = "testing")]
+async fn deploy_stubbed_registry(
+    provider: &impl Provider,
+    artifacts: &Artifacts,
+    owner: Address,
+    quote: U256,
+) -> (Address, Address) {
+    use libid_contracts::{
+        platform_verifier::PlatformVerifier,
+        testing::{
+            deploy_stub_platform_verifier,
+            StubPlatformVerifier,
+        },
+    };
+
+    let x = PlatformVerifier::X.platform_id();
+    let (registry_proxy, verifier_proxy) =
+        deploy_registry(provider, artifacts, owner).await;
+    let stub_address = deploy_stub_platform_verifier(provider, artifacts, x, quote, None)
+        .await
+        .unwrap();
+    CeremonyProofVerifier::new(verifier_proxy, provider)
+        .setVerifier(x, 1, stub_address)
+        .send()
+        .await
+        .unwrap()
+        .get_receipt()
+        .await
+        .unwrap();
+    StubPlatformVerifier::new(stub_address, provider)
+        .set("1234567890".into(), "Alice_X".into())
+        .send()
+        .await
+        .unwrap()
+        .get_receipt()
+        .await
+        .unwrap();
+    (registry_proxy, stub_address)
+}
+
+/// A stubbed registry and the escrow that reads it; returns both.
+#[cfg(feature = "testing")]
+async fn deploy_escrowed_registry(
+    provider: &impl Provider,
+    artifacts: &Artifacts,
+    owner: Address,
+    quote: U256,
+) -> (Address, Address) {
+    use libid_contracts::bindings::escrow::HandleEscrow;
+
+    let (registry_proxy, _) =
+        deploy_stubbed_registry(provider, artifacts, owner, quote).await;
+    let escrow_proxy = deploy_behind_proxy(
+        provider,
+        artifacts,
+        "HandleEscrow",
+        &HandleEscrow::initializeCall {
+            owner_: owner,
+            registry_: registry_proxy,
+        },
+        None,
+    )
+    .await
+    .unwrap();
+    (registry_proxy, escrow_proxy)
+}
+
 /// The identity stack in the order `script/Deploy.s.sol` uses, each behind
 /// an ERC1967 proxy: the Notary Service, the Proof Verifier, the registry
 /// pointed at the Proof Verifier, and the Google JWT root list pointed at the
@@ -89,25 +194,8 @@ async fn deploys_the_identity_stack_behind_proxies() {
     .await
     .unwrap();
 
-    let verifier_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "CeremonyProofVerifier",
-        &CeremonyProofVerifier::initializeCall { owner_: deployer },
-        None,
-    )
-    .await
-    .unwrap();
-
-    let registry_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "IdentityRegistry",
-        &IdentityRegistry::initializeCall { owner_: deployer },
-        None,
-    )
-    .await
-    .unwrap();
+    let (registry_proxy, verifier_proxy) =
+        deploy_registry(&provider, &artifacts, deployer).await;
 
     let roots_proxy = deploy_jwt_roots(
         &provider,
@@ -118,16 +206,7 @@ async fn deploys_the_identity_stack_behind_proxies() {
     )
     .await;
 
-    // Wire the registry to the Proof Verifier it dispatches through.
     let registry = IdentityRegistry::new(registry_proxy, &provider);
-    registry
-        .setProofVerifier(verifier_proxy)
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
     let platform_id = keccak256(b"github");
 
     // The Notary Service holds the key and the fee it was given.
@@ -1017,24 +1096,8 @@ async fn escrows_value_against_an_unclaimed_handle() {
     )
     .await
     .unwrap();
-    let proof_verifier_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "CeremonyProofVerifier",
-        &CeremonyProofVerifier::initializeCall { owner_: deployer },
-        None,
-    )
-    .await
-    .unwrap();
-    let registry_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "IdentityRegistry",
-        &IdentityRegistry::initializeCall { owner_: deployer },
-        None,
-    )
-    .await
-    .unwrap();
+    let (registry_proxy, proof_verifier_proxy) =
+        deploy_registry(&provider, &artifacts, deployer).await;
 
     let platform_id = keccak256(b"github");
     assert_eq!(
@@ -1043,14 +1106,6 @@ async fn escrows_value_against_an_unclaimed_handle() {
         "the test and the crate name GitHub differently"
     );
     let registry = IdentityRegistry::new(registry_proxy, &provider);
-    registry
-        .setProofVerifier(proof_verifier_proxy)
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
 
     // The real GitHub Platform Verifier, on the real Honk verifier for its
     // circuit, registered as version 1.
@@ -1358,7 +1413,6 @@ async fn binds_through_the_stub_platform_verifier() {
         },
         platform_verifier::PlatformVerifier,
         testing::{
-            deploy_stub_platform_verifier,
             stub_payload,
             StubPayload,
             StubPlatformVerifier,
@@ -1372,53 +1426,11 @@ async fn binds_through_the_stub_platform_verifier() {
     let x = PlatformVerifier::X.platform_id();
     let fee = U256::from(7);
 
-    let verifier_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "CeremonyProofVerifier",
-        &CeremonyProofVerifier::initializeCall { owner_: deployer },
-        None,
-    )
-    .await
-    .unwrap();
-    let registry_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "IdentityRegistry",
-        &IdentityRegistry::initializeCall { owner_: deployer },
-        None,
-    )
-    .await
-    .unwrap();
-    let stub_address = deploy_stub_platform_verifier(&provider, &artifacts, x, fee, None)
-        .await
-        .unwrap();
+    let (registry_proxy, stub_address) =
+        deploy_stubbed_registry(&provider, &artifacts, deployer, fee).await;
 
     let registry = IdentityRegistry::new(registry_proxy, &provider);
-    registry
-        .setProofVerifier(verifier_proxy)
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
-    CeremonyProofVerifier::new(verifier_proxy, &provider)
-        .setVerifier(x, 1, stub_address)
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
     let stub = StubPlatformVerifier::new(stub_address, &provider);
-    stub.set("1234567890".into(), "Alice_X".into())
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
     assert_eq!(stub.platformId().call().await.unwrap(), x);
     assert_eq!(registry.quoteBind(x, 1).call().await.unwrap(), fee);
 
@@ -1491,10 +1503,8 @@ async fn refers_a_bind_at_the_estimated_gas() {
         deploy::deploy_with_ctor,
         platform_verifier::PlatformVerifier,
         testing::{
-            deploy_stub_platform_verifier,
             stub_payload,
             StubPayload,
-            StubPlatformVerifier,
         },
     };
     use libid_identity::platforms::PLATFORM_X;
@@ -1508,40 +1518,8 @@ async fn refers_a_bind_at_the_estimated_gas() {
     let fee = U256::from(10_000_000_000_000_000u64);
     let share_bps = 3_000u16;
 
-    let verifier_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "CeremonyProofVerifier",
-        &CeremonyProofVerifier::initializeCall { owner_: deployer },
-        None,
-    )
-    .await
-    .unwrap();
-    let registry_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "IdentityRegistry",
-        &IdentityRegistry::initializeCall { owner_: deployer },
-        None,
-    )
-    .await
-    .unwrap();
-    let stub_address =
-        deploy_stub_platform_verifier(&provider, &artifacts, x, quote, None)
-            .await
-            .unwrap();
-    let escrow_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "HandleEscrow",
-        &HandleEscrow::initializeCall {
-            owner_: deployer,
-            registry_: registry_proxy,
-        },
-        None,
-    )
-    .await
-    .unwrap();
+    let (registry_proxy, escrow_proxy) =
+        deploy_escrowed_registry(&provider, &artifacts, deployer, quote).await;
     let ctor_args = (
         registry_proxy,
         escrow_proxy,
@@ -1562,30 +1540,6 @@ async fn refers_a_bind_at_the_estimated_gas() {
     .unwrap();
 
     let registry = IdentityRegistry::new(registry_proxy, &provider);
-    registry
-        .setProofVerifier(verifier_proxy)
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
-    CeremonyProofVerifier::new(verifier_proxy, &provider)
-        .setVerifier(x, 1, stub_address)
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
-    StubPlatformVerifier::new(stub_address, &provider)
-        .set("1234567890".into(), "Alice_X".into())
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
     let splitter = ReferralSplitter::new(splitter_address, &provider);
     assert_eq!(splitter.REGISTRY().call().await.unwrap(), registry_proxy);
     assert_eq!(splitter.ESCROW().call().await.unwrap(), escrow_proxy);
@@ -1669,10 +1623,8 @@ async fn waives_a_referred_bind_through_the_upgradeable_splitter() {
         },
         platform_verifier::PlatformVerifier,
         testing::{
-            deploy_stub_platform_verifier,
             stub_payload,
             StubPayload,
-            StubPlatformVerifier,
         },
     };
     use libid_identity::platforms::PLATFORM_X;
@@ -1685,40 +1637,8 @@ async fn waives_a_referred_bind_through_the_upgradeable_splitter() {
     let quote = U256::from(7);
     let fee = U256::from(10_000_000_000_000_000u64);
 
-    let verifier_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "CeremonyProofVerifier",
-        &CeremonyProofVerifier::initializeCall { owner_: deployer },
-        None,
-    )
-    .await
-    .unwrap();
-    let registry_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "IdentityRegistry",
-        &IdentityRegistry::initializeCall { owner_: deployer },
-        None,
-    )
-    .await
-    .unwrap();
-    let stub_address =
-        deploy_stub_platform_verifier(&provider, &artifacts, x, quote, None)
-            .await
-            .unwrap();
-    let escrow_proxy = deploy_behind_proxy(
-        &provider,
-        &artifacts,
-        "HandleEscrow",
-        &HandleEscrow::initializeCall {
-            owner_: deployer,
-            registry_: registry_proxy,
-        },
-        None,
-    )
-    .await
-    .unwrap();
+    let (registry_proxy, escrow_proxy) =
+        deploy_escrowed_registry(&provider, &artifacts, deployer, quote).await;
     let implementation = deploy_with_ctor(
         &provider,
         &artifacts.bytecode("ReferralSplitterV2").unwrap(),
@@ -1746,30 +1666,6 @@ async fn waives_a_referred_bind_through_the_upgradeable_splitter() {
     .unwrap();
 
     let registry = IdentityRegistry::new(registry_proxy, &provider);
-    registry
-        .setProofVerifier(verifier_proxy)
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
-    CeremonyProofVerifier::new(verifier_proxy, &provider)
-        .setVerifier(x, 1, stub_address)
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
-    StubPlatformVerifier::new(stub_address, &provider)
-        .set("1234567890".into(), "Alice_X".into())
-        .send()
-        .await
-        .unwrap()
-        .get_receipt()
-        .await
-        .unwrap();
     let splitter = ReferralSplitterV2::new(splitter_address, &provider);
     assert_eq!(splitter.fee().call().await.unwrap(), fee);
     let waived = splitter.WAIVED().call().await.unwrap();

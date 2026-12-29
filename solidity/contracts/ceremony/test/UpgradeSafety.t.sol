@@ -410,7 +410,9 @@ contract UpgradeSafetyTest is Test {
         bytes memory body = abi.encodePacked('{"keys":[{"kid":"k","n":"', modulus, '","e":"AQAB"}]}');
         bytes memory received =
             abi.encodePacked("HTTP/1.1 200 OK\r\ncontent-length: ", vm.toString(body.length), "\r\n\r\n", body);
-        return AttestationBuilder.encode(keccak256(host), createdAt, _whole(sent), _whole(received));
+        return AttestationBuilder.encode(
+            keccak256(host), createdAt, AttestationBuilder.whole(sent), AttestationBuilder.whole(received)
+        );
     }
 
     /// A second 2048-bit modulus: `JWKS_MODULUS` with its first character changed.
@@ -418,14 +420,6 @@ contract UpgradeSafetyTest is Test {
         bytes memory modulus = bytes(JWKS_MODULUS);
         modulus[0] = "C";
         return string(modulus);
-    }
-
-    function _whole(bytes memory transcript) internal pure returns (AttestationBuilder.Direction memory) {
-        return AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: transcript})),
-            commitments: AttestationBuilder.none(),
-            length: uint32(transcript.length)
-        });
     }
 
     /// A 2048-bit modulus in base64url (the keeper's own test vector).

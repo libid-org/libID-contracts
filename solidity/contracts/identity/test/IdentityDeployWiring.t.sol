@@ -1,35 +1,19 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
-import {Test} from "forge-std/Test.sol";
-import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
-
-import {IdentityRegistry} from "../IdentityRegistry.sol";
 import {IIdentityRegistry} from "../IIdentityRegistry.sol";
 import {IPlatformVerifier} from "../../ceremony/IPlatformVerifier.sol";
-import {IProofVerifier} from "../../ceremony/IProofVerifier.sol";
 import {CeremonyProfile} from "../../ceremony/CeremonyProfile.sol";
-import {CeremonyProofVerifier} from "../../ceremony/CeremonyProofVerifier.sol";
 import {StubPlatformVerifier} from "./StubPlatformVerifier.sol";
+import {RegistrySuite} from "./RegistrySuite.t.sol";
 
 /// A deployed registry knows the three platforms the ceremony profiles name, with
 /// their tags, and a registered verifier makes each resolvable.
-contract IdentityDeployWiringTest is Test {
-    IdentityRegistry internal registry;
-    CeremonyProofVerifier internal proofVerifier;
+contract IdentityDeployWiringTest is RegistrySuite {
     address internal owner = makeAddr("owner");
 
     function setUp() public {
-        IdentityRegistry impl = new IdentityRegistry();
-        registry = IdentityRegistry(
-            address(new ERC1967Proxy(address(impl), abi.encodeCall(IdentityRegistry.initialize, (owner))))
-        );
-        CeremonyProofVerifier pvImpl = new CeremonyProofVerifier();
-        proofVerifier = CeremonyProofVerifier(
-            address(new ERC1967Proxy(address(pvImpl), abi.encodeCall(CeremonyProofVerifier.initialize, (owner))))
-        );
-        vm.prank(owner);
-        registry.setProofVerifier(IProofVerifier(address(proofVerifier)));
+        _deployRegistry(owner);
     }
 
     /// An unknown platform reverts rather than hashing under a default tag.

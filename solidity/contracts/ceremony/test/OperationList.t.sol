@@ -3,6 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 
+import {AttestationBuilder} from "./AttestationBuilder.sol";
 import {CeremonyAuthorization} from "../CeremonyAuthorization.sol";
 import {IOperationLists} from "../IOperationLists.sol";
 import {OperationList} from "../OperationList.sol";
@@ -203,21 +204,21 @@ contract OperationListTest is Test {
             w[i] = word;
             mutated = V.join(w);
         } else if (kind == 1) {
-            mutated = bytes.concat(_slice(V.join(w), 0, 32 * i), word, _slice(V.join(w), 32 * i, 32 * w.length));
+            mutated = bytes.concat(
+                AttestationBuilder.slice(V.join(w), 0, 32 * i),
+                word,
+                AttestationBuilder.slice(V.join(w), 32 * i, 32 * w.length)
+            );
         } else {
-            mutated = bytes.concat(_slice(V.join(w), 0, 32 * i), _slice(V.join(w), 32 * i + 32, 32 * w.length));
+            mutated = bytes.concat(
+                AttestationBuilder.slice(V.join(w), 0, 32 * i),
+                AttestationBuilder.slice(V.join(w), 32 * i + 32, 32 * w.length)
+            );
         }
         try h.find(mutated, V.BIND) {
             assertEq(h.reencode(mutated), mutated, "accepted bytes are canonical");
         } catch (bytes memory reason) {
             assertEq(reason, abi.encodeWithSelector(IOperationLists.NoncanonicalOperationList.selector), "reason");
-        }
-    }
-
-    function _slice(bytes memory b, uint256 from, uint256 to) internal pure returns (bytes memory out) {
-        out = new bytes(to - from);
-        for (uint256 i; i < out.length; ++i) {
-            out[i] = b[from + i];
         }
     }
 }

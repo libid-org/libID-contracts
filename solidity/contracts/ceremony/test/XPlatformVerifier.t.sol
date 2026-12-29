@@ -13,7 +13,7 @@ import {CeremonyFields} from "../CeremonyFields.sol";
 import {CeremonyProfile} from "../CeremonyProfile.sol";
 import {ICeremony} from "../ICeremony.sol";
 import {INotaryService} from "../INotaryService.sol";
-import {RealTlsNotaryProofTest} from "./RealTlsNotaryProof.sol";
+import {RealTlsNotaryProofTest} from "./RealTlsNotaryProof.t.sol";
 import {NotaryService} from "../NotaryService.sol";
 import {IHonkVerifier, PlatformVerifierBase} from "../PlatformVerifierBase.sol";
 import {TlsNotaryVerifierBase} from "../TlsNotaryVerifierBase.sol";
@@ -66,29 +66,9 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     using AttestationBuilder for AttestationBuilder.Range;
     using AttestationBuilder for AttestationBuilder.Direction;
 
-    XPlatformVerifier verifier;
-    NotaryService notary;
-    address honk;
-    /// Read once in `setUp`: an external call in a `{value:}` argument would consume `expectRevert`.
-    uint256 quote;
-
-    uint256 constant FEE = 0.001 ether;
     uint64 constant LIFETIME = CeremonyProfile.PROOF_LIFETIME_SECONDS_X;
     uint64 constant SKEW = CeremonyProfile.MAX_FUTURE_ATTESTATION_SKEW_SECONDS_X;
     uint64 constant ALLOWANCE = CeremonyProfile.FUTURE_OBSERVATION_ALLOWANCE_SECONDS_X;
-    uint64 constant T0 = 1_770_000_000;
-
-    bytes32 constant DOMAIN = keccak256(bytes("libid.bind-identity"));
-    bytes32 constant AUTH_NONCE = bytes32(uint256(0x5555555555555555555555555555555555555555555555555555555555555555));
-    /// The digest the verifier rebuilds from the payload; set in `setUp`.
-    bytes32 digest;
-
-    bytes32 constant TOKEN_COMMITMENT = bytes32(uint256(0x1111));
-    bytes32 constant IDENTITY_COMMITMENT = bytes32(uint256(0x2222));
-    bytes32 constant ID_COMMITMENT = bytes32(uint256(0x3333));
-    bytes32 constant HANDLE_COMMITMENT = bytes32(uint256(0x4444));
-    /// Whatever else the response hides: the status, the other members.
-    bytes32 constant OTHER = bytes32(uint256(0x5555));
 
     /// The fixture account's nodes, from Python's hashlib:
     ///   hashlib.sha256(b"libid.x.user-id2244994945")
@@ -96,34 +76,12 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     bytes32 constant ID_NODE = 0x68291869976ffad2abf3e933ec9ab2623395ff8b3b9242e655e1da3ef43d4f94;
     bytes32 constant HANDLE_NODE = 0xe09c4f5bfbbc723bc35701ea9d718a1c5edb29b1ed5bb0cb0fabb3c43d8136af;
 
-    function setUp() public {
-        vm.warp(T0 + 10);
-        digest = CeremonyAuthorization.digest(DOMAIN, 1, AUTH_NONCE, _txData());
-
-        NotaryService nImpl = new NotaryService();
-        notary = NotaryService(
-            address(
-                new ERC1967Proxy(
-                    address(nImpl), abi.encodeCall(NotaryService.initialize, (OWNER, vm.addr(NOTARY_KEY), FEE))
-                )
-            )
-        );
-        honk = HonkStub.deploy(HonkStub.BEARER_LINK);
-
-        XPlatformVerifier vImpl = new XPlatformVerifier();
-        verifier = XPlatformVerifier(
-            address(
-                new ERC1967Proxy(
-                    address(vImpl),
-                    abi.encodeCall(
-                        XPlatformVerifier.initialize,
-                        (OWNER, INotaryService(address(notary)), IHonkVerifier(address(honk)))
-                    )
-                )
-            )
-        );
-        quote = verifier.quote();
-        vm.deal(address(this), 100 ether);
+    function _implementation(INotaryService notary_, IHonkVerifier honk_)
+        internal
+        override
+        returns (address, bytes memory)
+    {
+        return (address(new XPlatformVerifier()), abi.encodeCall(XPlatformVerifier.initialize, (OWNER, notary_, honk_)));
     }
 
     // ─── Building a session ─────────────────────────────────────────
@@ -167,17 +125,10 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             verifierValue
         );
         bytes memory whole = abi.encodePacked(_tokenHead(TOKEN_HEADERS, body.length), body);
-        uint32 wholeEnd = uint32(whole.length);
-
-        AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: whole})),
-            commitments: AttestationBuilder.none(),
-            length: wholeEnd
-        });
+        AttestationBuilder.Direction memory sent = AttestationBuilder.whole(whole);
         received = _tokenResponse(bearerFraming);
 
-        bytes memory attested = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, received);
-        return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
+        return _signed(CeremonyProfile.AUTHORITY_X_API, sent, received);
     }
 
     /// A token response shaped like the real one: the head revealed as the
@@ -205,7 +156,11 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         pure
         returns (ICeremony.Attestation memory)
     {
-        return _signedIdentity(_identitySent(extraHeader), _identityResponse(bytes(idValue), bytes(username)));
+        return _signed(
+            CeremonyProfile.AUTHORITY_X_API,
+            _identitySent(extraHeader),
+            _identityResponse(bytes(idValue), bytes(username))
+        );
     }
 
     /// The identity request with `extraHeader` among its headers, the bearer
@@ -241,68 +196,29 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             .commit("}}", OTHER);
     }
 
-    /// An identity attestation over these two directions, signed by the
-    /// notary this suite trusts.
-    function _signedIdentity(AttestationBuilder.Direction memory sent, AttestationBuilder.Direction memory received)
-        private
-        pure
-        returns (ICeremony.Attestation memory)
-    {
-        bytes memory attested = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, received);
-        return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
-    }
-
     /// The honest identity request around a response of the test's choosing.
     function _identityReceiving(AttestationBuilder.Direction memory received)
         private
         pure
         returns (ICeremony.Attestation memory)
     {
-        return _signedIdentity(_identitySent(""), received);
-    }
-
-    function _txData() private pure returns (bytes memory) {
-        return abi.encode(address(0xBEEF));
+        return _signed(CeremonyProfile.AUTHORITY_X_API, _identitySent(""), received);
     }
 
     /// The `x/v1` payload the fixtures are made for; the verifier derives the public inputs.
     function _payload() internal view override returns (TlsNotaryVerifierBase.TlsNotaryProof memory s) {
         string memory verifierValue = string(CeremonyAuthorization.codeVerifier(digest, AUTH_NONCE));
-        s.ceremonyVersion = 1;
-        s.operationDomain = DOMAIN;
-        s.authorizationNonce = AUTH_NONCE;
-        s.transactionData = _txData();
-        s.proof = hex"00";
+        s = _authorized();
         s.tokenSession = _tokenAttestation("authorization_code", "myClient-1", verifierValue);
         s.identitySession = _identityAttestation("2244994945", "Alice_1", "");
         s.idNode = ID_NODE;
         s.handleNode = HANDLE_NODE;
     }
 
-    /// The payload as the bytes the Proof Verifier would forward.
-    function run(TlsNotaryVerifierBase.TlsNotaryProof memory s)
-        external
-        payable
-        returns (ICeremony.VerifiedClaim memory)
-    {
-        return verifier.verify{value: msg.value}(abi.encode(s));
-    }
-
     // ─── The happy path ─────────────────────────────────────────────
 
     function test_verifiesAWholeXCeremony() public {
-        ICeremony.VerifiedClaim memory f = this.run{value: quote}(_payload());
-        // Passed through from the payload; the stubbed proof accepts any nodes.
-        assertEq(f.idNode, ID_NODE);
-        assertEq(f.handleNode, HANDLE_NODE);
-        assertEq(string(f.clientIdentifier), "myClient-1");
-        assertEq(f.sessionId, digest);
-        assertEq(f.operationDomain, DOMAIN);
-        assertEq(f.transactionData, _txData());
-        assertEq(f.ceremonyVersion, 1);
-        // Section 2.2: evidence time less the profile's allowance, a
-        // conservative watermark.
-        assertEq(f.metadataObservedAt, T0 - ALLOWANCE);
+        _assertHonestClaim(this.run{value: quote}(_payload()));
     }
 
     function test_quotesTwoNotaryFees() public view {
@@ -346,14 +262,6 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         string memory foreign = string(CeremonyAuthorization.codeVerifier(digest, bytes32(uint256(1))));
         s.tokenSession = _tokenAttestation("authorization_code", "myClient-1", foreign);
         vm.expectRevert(TlsNotaryVerifierBase.CodeVerifierMismatch.selector);
-        this.run{value: quote}(s);
-    }
-
-    /// @dev Another ceremony version is refused by name before any fee moves.
-    function test_rejectsAPayloadForAnotherCeremonyVersion() public {
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.ceremonyVersion = 2;
-        vm.expectRevert(abi.encodeWithSelector(PlatformVerifierBase.WrongCeremonyVersion.selector, 1, 2));
         this.run{value: quote}(s);
     }
 
@@ -479,14 +387,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     /// @dev REQ-PLAT-32C: the verifier builds the public inputs from the two attestations.
     function test_provesAgainstTheCommitmentsTheNotarySigned() public {
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        vm.expectCall(
-            address(honk),
-            abi.encodeCall(
-                IHonkVerifier.verify,
-                (s.proof, _expectedInputs(TOKEN_COMMITMENT, IDENTITY_COMMITMENT, ID_COMMITMENT, HANDLE_COMMITMENT))
-            )
-        );
-        this.run{value: quote}(s);
+        _verifiesAgainstTheCommitments(s);
     }
 
     /// @dev The id and handle are found by their anchors, so a response naming the
@@ -505,13 +406,14 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             .reveal('"')
             .commit("}}", OTHER);
         s.identitySession = _identityReceiving(received);
-        vm.expectCall(
-            address(honk),
-            abi.encodeCall(
-                IHonkVerifier.verify,
-                (s.proof, _expectedInputs(TOKEN_COMMITMENT, IDENTITY_COMMITMENT, ID_COMMITMENT, HANDLE_COMMITMENT))
-            )
-        );
+        _verifiesAgainstTheCommitments(s);
+    }
+
+    /// `s` verified, its proof against the four commitments of the honest payload.
+    function _verifiesAgainstTheCommitments(TlsNotaryVerifierBase.TlsNotaryProof memory s) private {
+        bytes32[] memory inputs =
+            _expectedInputs(TOKEN_COMMITMENT, IDENTITY_COMMITMENT, ID_COMMITMENT, HANDLE_COMMITMENT);
+        vm.expectCall(honk, abi.encodeCall(IHonkVerifier.verify, (s.proof, inputs)));
         this.run{value: quote}(s);
     }
 
@@ -590,47 +492,35 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         pure
         returns (ICeremony.Attestation memory)
     {
-        bytes memory bearer = "TOKENTOKENTOKEN";
-        uint32 start = uint32(head.length);
-        uint32 end = start + uint32(bearer.length);
-        AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.two(
-                AttestationBuilder.Range({start: 0, value: head}), AttestationBuilder.Range({start: end, value: tail})
-            ),
-            commitments: AttestationBuilder.one(
-                AttestationBuilder.Commitment({start: start, end: end, value: IDENTITY_COMMITMENT})
-            ),
-            length: end + uint32(tail.length)
-        });
-        return _signedIdentity(sent, _identityResponse("2244994945", "Alice_1"));
+        AttestationBuilder.Direction memory sent = _bearerRequest(head, "TOKENTOKENTOKEN", tail);
+        return _signed(CeremonyProfile.AUTHORITY_X_API, sent, _identityResponse("2244994945", "Alice_1"));
     }
 
     // ─── The records libid-rs produces ──────────────────────────────
 
-    string constant RUST_SESSION = "contracts/ceremony/test/fixtures/x-ceremony-session.json";
+    function _platformName() internal pure override returns (string memory) {
+        return "x";
+    }
 
-    /// @dev Verifies the session libid-rs's Rust pipeline produces, signatures unedited.
-    ///      Generated by `cargo run -p libid-tlsn --example ceremony_fixtures` in libid-rs.
-    function test_verifiesTheRecordsLibidRsProduces() public {
-        string memory json = vm.readFile(RUST_SESSION);
-        assertEq(vm.parseJsonBytes32(json, ".authorization_digest"), digest, "derived from this suite's digest");
-        assertEq(vm.parseJsonBytes32(json, ".authorization_nonce"), AUTH_NONCE);
-        assertEq(vm.parseJsonAddress(json, ".notary"), vm.addr(NOTARY_KEY), "signed by the key this suite trusts");
-        assertEq(uint64(vm.parseJsonUint(json, ".created_at")), T0);
+    function _otherPlatformName() internal pure override returns (string memory) {
+        return "github";
+    }
 
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = AttestationBuilder.fixtureSession(json, ".token");
-        s.identitySession = AttestationBuilder.fixtureSession(json, ".identity");
-        ICeremony.VerifiedClaim memory f = this.run{value: quote}(s);
-        assertEq(f.idNode, ID_NODE);
-        assertEq(f.handleNode, HANDLE_NODE);
-        assertEq(string(f.clientIdentifier), "myClient-1");
-        assertEq(f.sessionId, digest);
+    function _clientIdentifier() internal pure override returns (string memory) {
+        return "myClient-1";
+    }
+
+    function _capturedClientIdentifier() internal pure override returns (string memory) {
+        return "MnY0bnJ6VzFGY2hVNmF2N2RFWkg6MTpjaQ";
+    }
+
+    function _allowance() internal pure override returns (uint64) {
+        return ALLOWANCE;
     }
 
     /// @dev The record carries neither the id nor the handle, in any case.
     function test_theIdentityRecordRevealsNeitherTheIdNorTheHandle() public view {
-        bytes memory attested = AttestationBuilder.fixtureSession(vm.readFile(RUST_SESSION), ".identity").attestedData;
+        bytes memory attested = AttestationBuilder.fixtureSession(vm.readFile(_session()), ".identity").attestedData;
         assertFalse(AttestationBuilder.contains(attested, "2244994945"), "the id");
         assertFalse(AttestationBuilder.contains(attested, "Alice_1"), "the handle");
         assertFalse(AttestationBuilder.contains(attested, "alice_1"), "the folded handle");
@@ -641,7 +531,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     /// @dev The fixture opening, SHA-256(value || blinder), matches the signed
     ///      commitments, and the framing finds exactly those two.
     function test_theWitnessOpensTheCommitmentsTheFramingFinds() public view {
-        string memory json = vm.readFile(RUST_SESSION);
+        string memory json = vm.readFile(_session());
         assertEq(vm.parseJsonString(json, ".identity_link_witness.id.value"), "2244994945");
         assertEq(vm.parseJsonString(json, ".identity_link_witness.handle.value"), "Alice_1");
 
@@ -656,86 +546,18 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         assertEq(CeremonyAttestation.requireFramedCommitment(data.received, '"username":"', '"').commitment, handle);
     }
 
-    function decode(bytes calldata attested) external pure returns (CeremonyAttestation.AttestedData memory) {
-        return CeremonyAttestation.decode(attested);
-    }
-
-    string constant RUST_SESSION_PROOF = "contracts/ceremony/test/fixtures/x-ceremony-session-proof.json";
-
-    function _platformVerifier() internal view override returns (PlatformVerifierBase) {
-        return verifier;
-    }
-
-    function _notary() internal view override returns (INotaryService) {
-        return INotaryService(address(notary));
-    }
-
-    function _session() internal pure override returns (string memory) {
-        return RUST_SESSION;
-    }
-
-    function _proofFile() internal pure override returns (string memory) {
-        return RUST_SESSION_PROOF;
-    }
-
-    function _otherSession() internal pure override returns (string memory) {
-        return "contracts/ceremony/test/fixtures/github-ceremony-session.json";
-    }
-
-    /// @dev A real proof outputs the hashlib nodes for `2244994945` and `alice_1`.
-    function test_verifiesARealProofOfTheRecordsLibidRsProduces() public {
-        (TlsNotaryVerifierBase.TlsNotaryProof memory s, address circuit, bytes32[] memory proved) = _realProofPayload();
-        assertEq(proved.length, 16);
-        vm.expectCall(circuit, abi.encodeCall(IHonkVerifier.verify, (s.proof, proved)));
-        ICeremony.VerifiedClaim memory f = this.run{value: quote}(s);
-        assertEq(f.idNode, 0x68291869976ffad2abf3e933ec9ab2623395ff8b3b9242e655e1da3ef43d4f94, "hashlib idNode");
-        assertEq(f.handleNode, 0xe09c4f5bfbbc723bc35701ea9d718a1c5edb29b1ed5bb0cb0fabb3c43d8136af, "hashlib handleNode");
-        assertEq(string(f.clientIdentifier), "myClient-1");
-        assertEq(f.sessionId, digest);
-        assertEq(f.operationDomain, DOMAIN);
-        assertEq(f.transactionData, _txData());
-        assertEq(f.ceremonyVersion, 1);
-        assertEq(f.metadataObservedAt, T0 - ALLOWANCE);
-    }
-
-    string constant REAL_SESSION = "contracts/ceremony/test/fixtures/x-ceremony-real.json";
-
-    /// @dev A captured ceremony (libid-rs `examples/capture_ceremony.rs`):
-    ///      its token session and identity request pass every transcript check.
+    /// @dev A captured session passes every transcript check.
     function test_theRealTokenSessionAndIdentityRequestVerify() public {
-        string memory json = vm.readFile(REAL_SESSION);
-        ICeremony.Attestation memory token = AttestationBuilder.fixtureSession(json, ".token");
-        ICeremony.Attestation memory identity = AttestationBuilder.fixtureSession(json, ".identity");
-        CeremonyAttestation.AttestedData memory tokenData = notary.verify{value: FEE}(token.attestedData, token.proof);
-        CeremonyAttestation.AttestedData memory identityData =
-            notary.verify{value: FEE}(identity.attestedData, identity.proof);
-        assertEq(tokenData.authorityId, CeremonyProfile.AUTHORITY_X_API);
-        assertEq(identityData.authorityId, CeremonyProfile.AUTHORITY_X_API);
+        (CeremonyAttestation.AttestedData memory token, CeremonyAttestation.AttestedData memory identity) = _captured();
+        assertEq(token.authorityId, CeremonyProfile.AUTHORITY_X_API);
+        assertEq(identity.authorityId, CeremonyProfile.AUTHORITY_X_API);
 
         XTranscripts transcripts = new XTranscripts();
-        (bytes memory clientId, bytes32 tokenCommitment) = transcripts.tokenTranscript(
-            tokenData,
-            vm.parseJsonBytes32(json, ".authorization_digest"),
-            vm.parseJsonBytes32(json, ".authorization_nonce")
-        );
-        assertEq(string(clientId), "MnY0bnJ6VzFGY2hVNmF2N2RFWkg6MTpjaQ");
-        assertTrue(tokenCommitment != bytes32(0));
-        assertEq(transcripts.identityRequest(identityData), identityData.sent.commitments[0].commitment);
-    }
-
-    /// @dev The whole captured record: its response reveals the anchors and
-    ///      commits the id and the handle.
-    function test_verifiesTheRecordsACeremonyProduced() public {
-        string memory json = vm.readFile(REAL_SESSION);
-        assertEq(vm.parseJsonBytes32(json, ".authorization_digest"), digest, "bound to this suite's digest");
-        vm.warp(vm.parseJsonUint(json, ".identity.created_at") + 60);
-
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = AttestationBuilder.fixtureSession(json, ".token");
-        s.identitySession = AttestationBuilder.fixtureSession(json, ".identity");
-        ICeremony.VerifiedClaim memory f = this.run{value: quote}(s);
-        assertEq(string(f.clientIdentifier), "MnY0bnJ6VzFGY2hVNmF2N2RFWkg6MTpjaQ");
-        assertEq(f.sessionId, digest);
+        (bytes32 sessionDigest, bytes32 nonce) = _capturedAuthorization();
+        (bytes memory client, bytes32 commitment) = transcripts.tokenTranscript(token, sessionDigest, nonce);
+        assertEq(string(client), _capturedClientIdentifier());
+        assertTrue(commitment != bytes32(0));
+        assertEq(transcripts.identityRequest(identity), identity.sent.commitments[0].commitment);
     }
 
     // ─── The identity request ───────────────────────────────────────
@@ -1084,9 +906,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     function test_acceptsJsonWhitespaceAroundTheColon() public {
         AttestationBuilder.Direction memory received = _upToTheHandle();
         received.reveal('"username" :\n "').commit("Alice_1", HANDLE_COMMITMENT).reveal('"').commit("}}", OTHER);
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.identitySession = _identityReceiving(received);
-        assertEq(this.run{value: quote}(s).handleNode, HANDLE_NODE);
+        _accepts(received);
     }
 
     function test_refusesAResponseWithNoHandleAnchor() public {
@@ -1102,6 +922,13 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         _refusedFraming(received, CeremonyAttestation.CoverageGap.selector);
     }
 
+    /// The honest payload, its identity answered by `received`, verifies.
+    function _accepts(AttestationBuilder.Direction memory received) private {
+        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
+        s.identitySession = _identityReceiving(received);
+        assertEq(this.run{value: quote}(s).handleNode, HANDLE_NODE);
+    }
+
     /// @dev ASM-PROV-06: a duplicate member hidden in a commitment is accepted.
     function test_acceptsAnIdentityResponseHidingADuplicateMember() public {
         AttestationBuilder.Direction memory received = _upToTheHandle();
@@ -1110,9 +937,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             .commit("Alice_1", HANDLE_COMMITMENT)
             .reveal('"')
             .commit("}}", OTHER);
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.identitySession = _identityReceiving(received);
-        assertEq(this.run{value: quote}(s).handleNode, HANDLE_NODE);
+        _accepts(received);
     }
 
     /// @dev ASM-PROV-06: the object a framed member belongs to is not checked.
@@ -1128,9 +953,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             .commit("Alice_1", HANDLE_COMMITMENT)
             .reveal('"')
             .commit("}}", OTHER);
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.identitySession = _identityReceiving(received);
-        assertEq(this.run{value: quote}(s).handleNode, HANDLE_NODE);
+        _accepts(received);
     }
 
     // ─── The response head ──────────────────────────────────────────
@@ -1244,9 +1067,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             .commit("BEARERBEARER", TOKEN_COMMITMENT)
             .reveal('"')
             .commit(new bytes(24), bytes32(uint256(0x9999)));
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, _honestTokenSent(), recv);
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_X_API, _honestTokenSent(), recv);
         vm.expectRevert(CeremonyAttestation.NotOkResponse.selector);
         this.run{value: quote}(s);
     }
@@ -1259,7 +1081,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             .commit("TOKENTOKENTOKEN", IDENTITY_COMMITMENT)
             .reveal("\r\nconnection: close\r\n\r\n");
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.identitySession = _signedIdentity(sent, _identityResponse("2244994945", "Alice_1"));
+        s.identitySession = _signed(CeremonyProfile.AUTHORITY_X_API, sent, _identityResponse("2244994945", "Alice_1"));
         vm.expectRevert(TlsNotaryVerifierBase.WrongRequestLine.selector);
         this.run{value: quote}(s);
     }
@@ -1323,11 +1145,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     function _tokenAttestationWithGap() private view returns (ICeremony.Attestation memory) {
         // An honest request, so the coverage gap is what fails.
         bytes memory whole = _honestXRequest();
-        AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: whole})),
-            commitments: AttestationBuilder.none(),
-            length: uint32(whole.length)
-        });
+        AttestationBuilder.Direction memory sent = AttestationBuilder.whole(whole);
 
         AttestationBuilder.Direction memory received;
         received.reveal(AttestationBuilder.OK_STATUS);
@@ -1339,8 +1157,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             .reveal('"')
             .commit(new bytes(24), bytes32(uint256(0x9999)));
 
-        bytes memory attested = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, received);
-        return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
+        return _signed(CeremonyProfile.AUTHORITY_X_API, sent, received);
     }
 
     // ─── The token response anchors (REQ-PLAT-57, TEST-PLAT-22) ─────
@@ -1384,7 +1201,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             ),
             length: sentLen
         });
-        return _signedIdentity(sent, _identityResponse("2244994945", "Alice_1"));
+        return _signed(CeremonyProfile.AUTHORITY_X_API, sent, _identityResponse("2244994945", "Alice_1"));
     }
 
     /// @dev The authority is the server the notary authenticated, not a revealed `Host` header.
@@ -1396,8 +1213,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         for (uint256 i = 0; i < 32; ++i) {
             attested[i] = evil[i];
         }
-        s.identitySession =
-            ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
+        s.identitySession = _signed(attested);
         vm.expectPartialRevert(PlatformVerifierBase.WrongAuthority.selector);
         this.run{value: quote}(s);
     }
@@ -1476,14 +1292,9 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             "\r\n",
             body
         );
-        AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: whole})),
-            commitments: AttestationBuilder.none(),
-            length: uint32(whole.length)
-        });
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, _tokenResponse(true));
+        AttestationBuilder.Direction memory sent = AttestationBuilder.whole(whole);
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_X_API, sent, _tokenResponse(true));
         vm.expectRevert(abi.encodeWithSelector(TlsNotaryVerifierBase.NoHeadBoundary.selector, 0));
         this.run{value: quote}(s);
     }
@@ -1499,14 +1310,9 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             "\r\n\r\n",
             body
         );
-        AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: whole})),
-            commitments: AttestationBuilder.none(),
-            length: uint32(whole.length)
-        });
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, _tokenResponse(true));
+        AttestationBuilder.Direction memory sent = AttestationBuilder.whole(whole);
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_X_API, sent, _tokenResponse(true));
         vm.expectRevert(TlsNotaryVerifierBase.WrongRequestLine.selector);
         this.run{value: quote}(s);
     }
@@ -1553,13 +1359,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         returns (ICeremony.Attestation memory)
     {
         bytes memory whole = abi.encodePacked(head, body);
-        AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: whole})),
-            commitments: AttestationBuilder.none(),
-            length: uint32(whole.length)
-        });
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, _tokenResponse(true));
-        return ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        AttestationBuilder.Direction memory sent = AttestationBuilder.whole(whole);
+        return _signed(CeremonyProfile.AUTHORITY_X_API, sent, _tokenResponse(true));
     }
 
     /// The payload with an honest token session under `headers`.
@@ -1801,11 +1602,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     /// That request as the one revealed run the profile fixes.
     function _honestTokenSent() private view returns (AttestationBuilder.Direction memory) {
         bytes memory whole = _honestXRequest();
-        return AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: whole})),
-            commitments: AttestationBuilder.none(),
-            length: uint32(whole.length)
-        });
+        return AttestationBuilder.whole(whole);
     }
 
     /// A request line hidden under a commitment over [0,10).
@@ -1822,9 +1619,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             ),
             length: uint32(whole.length)
         });
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, _tokenResponse(true));
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_X_API, sent, _tokenResponse(true));
         vm.expectRevert(abi.encodeWithSelector(TlsNotaryVerifierBase.RequestLineNotAtOrigin.selector, uint32(10)));
         this.run{value: quote}(s);
     }
@@ -1834,9 +1630,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
             revealed: new AttestationBuilder.Range[](0), commitments: AttestationBuilder.none(), length: 0
         });
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, _tokenResponse(true));
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_X_API, sent, _tokenResponse(true));
         vm.expectRevert(abi.encodeWithSelector(TlsNotaryVerifierBase.RequestLineNotAtOrigin.selector, type(uint32).max));
         this.run{value: quote}(s);
     }
@@ -1850,9 +1645,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             .reveal(abi.encodePacked('"', p))
             .commit("BEARERBEARER", bytes32(uint256(0x3333)))
             .reveal('"');
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, _honestTokenSent(), recv);
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_X_API, _honestTokenSent(), recv);
         vm.expectRevert(CeremonyAttestation.AmbiguousFraming.selector);
         this.run{value: quote}(s);
     }
@@ -1885,7 +1679,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
             a[i] = 0;
         }
         a[39] = 0x01;
-        s.identitySession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.identitySession = _signed(a);
         assertEq(this.run{value: quote}(s).metadataObservedAt, T0 - ALLOWANCE);
     }
 

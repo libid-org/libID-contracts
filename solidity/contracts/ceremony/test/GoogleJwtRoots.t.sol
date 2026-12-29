@@ -75,12 +75,16 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
     /// Google's real body, pretty-printed, in Google's chunked framing.
     function test_googlesRealBodyIsAccepted() public {
         bytes memory body = bytes(vm.readFile(GOOGLE_JWKS));
-        assertEq(string(_slice(body, 0, 13)), "{\n  \"keys\": [", "the fixture is Google's pretty-printed body");
+        assertEq(
+            string(AttestationBuilder.slice(body, 0, 13)),
+            "{\n  \"keys\": [",
+            "the fixture is Google's pretty-printed body"
+        );
 
         vm.recordLogs();
         _rotate(_attest(REQUEST, _chunked(body, 512), _now()));
 
-        (, string[] memory kids, bytes32[] memory moduli) = _lastRotation();
+        (, string[] memory kids, bytes32[] memory moduli) = _rotationOf(address(roots));
         assertEq(kids, _names(GOOGLE_KID_1, GOOGLE_KID_2), "both Google kids, in Google's order");
         assertTrue(moduli[0] != moduli[1], "two distinct keys");
         assertEq(_current().moduli, moduli);
@@ -336,7 +340,7 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
         vm.recordLogs();
         _rotate(_readingAt(_manyKeys(3), provenAt));
 
-        (uint64 observedAt, string[] memory kids, bytes32[] memory moduli) = _lastRotation();
+        (uint64 observedAt, string[] memory kids, bytes32[] memory moduli) = _rotationOf(address(roots));
         assertEq(observedAt, provenAt, "observedAt is the notary's clock");
         assertEq(kids.length, 3);
         assertEq(moduli.length, 3);
@@ -460,8 +464,12 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
     /// A reading signed for another host is refused before the transcript is read.
     function test_refusesAnotherAuthority() public {
         bytes32 other = keccak256("storage.googleapis.com");
-        bytes memory attested =
-            AttestationBuilder.encode(other, _now(), _whole(REQUEST), _whole(_contentLength(_oneKey("kid-1", "one"))));
+        bytes memory attested = AttestationBuilder.encode(
+            other,
+            _now(),
+            AttestationBuilder.whole(REQUEST),
+            AttestationBuilder.whole(_contentLength(_oneKey("kid-1", "one")))
+        );
         _refuses(attested, abi.encodeWithSelector(JwtRootsBase.WrongAuthority.selector, AUTHORITY, other));
     }
 
@@ -484,12 +492,15 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
     function test_refusesACoverageGapInTheRequest() public {
         uint32 len = uint32(REQUEST.length);
         AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: _slice(REQUEST, 0, len - 1)})),
+            revealed: AttestationBuilder.one(
+                AttestationBuilder.Range({start: 0, value: AttestationBuilder.slice(REQUEST, 0, len - 1)})
+            ),
             commitments: AttestationBuilder.none(),
             length: len
         });
-        bytes memory attested =
-            AttestationBuilder.encode(AUTHORITY, _now(), sent, _whole(_contentLength(_oneKey("kid-1", "one"))));
+        bytes memory attested = AttestationBuilder.encode(
+            AUTHORITY, _now(), sent, AttestationBuilder.whole(_contentLength(_oneKey("kid-1", "one")))
+        );
         _refuses(attested, abi.encodeWithSelector(CeremonyAttestation.CoverageGap.selector, len - 1, len));
     }
 
@@ -497,11 +508,14 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
         bytes memory response = _contentLength(_oneKey("kid-1", "one"));
         uint32 len = uint32(response.length);
         AttestationBuilder.Direction memory received = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 1, value: _slice(response, 1, len)})),
+            revealed: AttestationBuilder.one(
+                AttestationBuilder.Range({start: 1, value: AttestationBuilder.slice(response, 1, len)})
+            ),
             commitments: AttestationBuilder.none(),
             length: len
         });
-        bytes memory attested = AttestationBuilder.encode(AUTHORITY, _now(), _whole(REQUEST), received);
+        bytes memory attested =
+            AttestationBuilder.encode(AUTHORITY, _now(), AttestationBuilder.whole(REQUEST), received);
         _refuses(attested, abi.encodeWithSelector(CeremonyAttestation.CoverageGap.selector, 0, 1));
     }
 
@@ -515,8 +529,9 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
             ),
             length: len + 4
         });
-        bytes memory attested =
-            AttestationBuilder.encode(AUTHORITY, _now(), sent, _whole(_contentLength(_oneKey("kid-1", "one"))));
+        bytes memory attested = AttestationBuilder.encode(
+            AUTHORITY, _now(), sent, AttestationBuilder.whole(_contentLength(_oneKey("kid-1", "one")))
+        );
         _refuses(attested, JwtRootsBase.HiddenBytes.selector);
     }
 
@@ -530,19 +545,22 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
             ),
             length: len + 4
         });
-        bytes memory attested = AttestationBuilder.encode(AUTHORITY, _now(), _whole(REQUEST), received);
+        bytes memory attested =
+            AttestationBuilder.encode(AUTHORITY, _now(), AttestationBuilder.whole(REQUEST), received);
         _refuses(attested, JwtRootsBase.HiddenBytes.selector);
     }
 
     /// An empty direction passes coverage against a zero length and is refused by name.
     function test_refusesAnEmptyRequest() public {
-        bytes memory attested =
-            AttestationBuilder.encode(AUTHORITY, _now(), _empty(), _whole(_contentLength(_oneKey("kid-1", "one"))));
+        bytes memory attested = AttestationBuilder.encode(
+            AUTHORITY, _now(), _empty(), AttestationBuilder.whole(_contentLength(_oneKey("kid-1", "one")))
+        );
         _refuses(attested, abi.encodeWithSelector(JwtRootsBase.RequestLineNotAtOrigin.selector, type(uint32).max));
     }
 
     function test_refusesAnEmptyResponse() public {
-        bytes memory attested = AttestationBuilder.encode(AUTHORITY, _now(), _whole(REQUEST), _empty());
+        bytes memory attested =
+            AttestationBuilder.encode(AUTHORITY, _now(), AttestationBuilder.whole(REQUEST), _empty());
         _refuses(attested, abi.encodeWithSelector(JwtRootsBase.RequestLineNotAtOrigin.selector, type(uint32).max));
     }
 
@@ -553,29 +571,33 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
     }
 
     function test_refusesAPostRequestLine() public {
-        bytes memory request =
-            abi.encodePacked("POST /oauth2/v3/certs HTTP/1.1\r\n", _slice(REQUEST, 31, REQUEST.length));
+        bytes memory request = abi.encodePacked(
+            "POST /oauth2/v3/certs HTTP/1.1\r\n", AttestationBuilder.slice(REQUEST, 31, REQUEST.length)
+        );
         _refuses(_withRequest(request), JwtRootsBase.WrongRequestLine.selector);
     }
 
     function test_refusesAnotherPath() public {
-        bytes memory request =
-            abi.encodePacked("GET /oauth2/v3/certs2 HTTP/1.1\r\n", _slice(REQUEST, 31, REQUEST.length));
+        bytes memory request = abi.encodePacked(
+            "GET /oauth2/v3/certs2 HTTP/1.1\r\n", AttestationBuilder.slice(REQUEST, 31, REQUEST.length)
+        );
         _refuses(_withRequest(request), JwtRootsBase.WrongRequestLine.selector);
     }
 
     /// A query is another document: `?callback=<name>` returns a JSONP body that
     /// starts with bytes the requester chose. The whole request line is pinned.
     function test_refusesAQueryInTheRequestTarget() public {
-        bytes memory request =
-            abi.encodePacked("GET /oauth2/v3/certs?callback=foo HTTP/1.1\r\n", _slice(REQUEST, 31, REQUEST.length));
+        bytes memory request = abi.encodePacked(
+            "GET /oauth2/v3/certs?callback=foo HTTP/1.1\r\n", AttestationBuilder.slice(REQUEST, 31, REQUEST.length)
+        );
         _refuses(_withRequest(request), JwtRootsBase.WrongRequestLine.selector);
     }
 
     /// Only the origin-form request target is accepted.
     function test_refusesAnAbsoluteFormRequestTarget() public {
         bytes memory request = abi.encodePacked(
-            "GET https://www.googleapis.com/oauth2/v3/certs HTTP/1.1\r\n", _slice(REQUEST, 31, REQUEST.length)
+            "GET https://www.googleapis.com/oauth2/v3/certs HTTP/1.1\r\n",
+            AttestationBuilder.slice(REQUEST, 31, REQUEST.length)
         );
         _refuses(_withRequest(request), JwtRootsBase.WrongRequestLine.selector);
     }
@@ -941,7 +963,7 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
         _refuses(_withBody(abi.encodePacked(body, "x")), JwtRootsBase.TrailingBytes.selector);
         _refuses(_withBody(abi.encodePacked(body, "{}")), JwtRootsBase.TrailingBytes.selector);
         // No closing brace at all.
-        _refuses(_withBody(_slice(body, 0, body.length - 1)), JwtRootsBase.TrailingBytes.selector);
+        _refuses(_withBody(AttestationBuilder.slice(body, 0, body.length - 1)), JwtRootsBase.TrailingBytes.selector);
         // Trailing whitespace, as Google sends, is accepted.
         _rotate(_withBody(abi.encodePacked(body, "\n")));
     }
@@ -997,11 +1019,4 @@ contract GoogleJwtRootsTest is JwtRootsTestBase {
     }
 
     // ─── Helpers ────────────────────────────────────────────────────
-
-    function _slice(bytes memory data, uint256 from, uint256 to) private pure returns (bytes memory out) {
-        out = new bytes(to - from);
-        for (uint256 i = 0; i < out.length; ++i) {
-            out[i] = data[from + i];
-        }
-    }
 }

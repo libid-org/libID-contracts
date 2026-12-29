@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {Vm} from "forge-std/Vm.sol";
 
 import {ICeremony} from "../ICeremony.sol";
+import {TlsNotaryVerifierBase} from "../TlsNotaryVerifierBase.sol";
 
 /// @notice Builds platform-ceremonies section 4.1 attested data so a test can vary one field of a session.
 /// @dev The inverse of `CeremonyAttestation.decode`. `CeremonyAttestation.t.sol` pins the Rust encoding.
@@ -92,6 +93,13 @@ library AttestationBuilder {
         out[1] = b;
     }
 
+    /// @dev One revealed range over all of `transcript`, nothing committed.
+    function whole(bytes memory transcript) internal pure returns (Direction memory) {
+        return Direction({
+            revealed: one(Range({start: 0, value: transcript})), commitments: none(), length: uint32(transcript.length)
+        });
+    }
+
     /// @dev Appends `value` to `d` as a revealed range; returns `d` to chain.
     function reveal(Direction memory d, bytes memory value) internal pure returns (Direction memory) {
         Range[] memory grown = new Range[](d.revealed.length + 1);
@@ -161,6 +169,16 @@ library AttestationBuilder {
         if (received.revealed.length != 0 && received.revealed[0].start == 0) return captured;
         bytes memory attested = encode(authorityId, createdAt, sent, okLayout(received));
         return ICeremony.Attestation({attestedData: attested, proof: sign(FIXTURE_NOTARY_KEY, attested)});
+    }
+
+    /// @dev The payload of a session fixture's own authorization, without nodes and proof.
+    function fixturePayload(string memory json) internal pure returns (TlsNotaryVerifierBase.TlsNotaryProof memory p) {
+        p.ceremonyVersion = uint16(VM.parseJsonUint(json, ".ceremony_version"));
+        p.operationDomain = VM.parseJsonBytes32(json, ".operation_domain");
+        p.authorizationNonce = VM.parseJsonBytes32(json, ".authorization_nonce");
+        p.transactionData = VM.parseJsonBytes(json, ".transaction_data");
+        p.tokenSession = fixtureSession(json, ".token");
+        p.identitySession = fixtureSession(json, ".identity");
     }
 
     /// @dev The attestation at `key` of a session fixture, as captured.
@@ -285,6 +303,14 @@ library AttestationBuilder {
     ///      16-byte halves, `[high, low]`, at `i` and `i + 1`.
     function nodeAt(bytes32[] memory inputs, uint256 i) internal pure returns (bytes32) {
         return bytes32((uint256(inputs[i]) << 128) | uint256(inputs[i + 1]));
+    }
+
+    /// @dev `data` from `from` up to `to`.
+    function slice(bytes memory data, uint256 from, uint256 to) internal pure returns (bytes memory out) {
+        out = new bytes(to - from);
+        for (uint256 k = 0; k < out.length; ++k) {
+            out[k] = data[from + k];
+        }
     }
 
     /// @dev The offset of the first `needle` in `haystack`, or `max`.

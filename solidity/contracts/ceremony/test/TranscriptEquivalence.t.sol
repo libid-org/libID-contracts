@@ -286,9 +286,13 @@ library Gen {
             return copy;
         }
         if (kind == 1 || data.length == 0) {
-            return bytes.concat(_slice(data, 0, at), abi.encodePacked(b), _slice(data, at, data.length));
+            return bytes.concat(
+                AttestationBuilder.slice(data, 0, at),
+                abi.encodePacked(b),
+                AttestationBuilder.slice(data, at, data.length)
+            );
         }
-        return bytes.concat(_slice(data, 0, at), _slice(data, at + 1, data.length));
+        return bytes.concat(AttestationBuilder.slice(data, 0, at), AttestationBuilder.slice(data, at + 1, data.length));
     }
 
     /// @dev `word` in a random case, `-` sometimes written `_`.
@@ -297,13 +301,6 @@ library Gen {
         for (uint256 i = 0; i < out.length; ++i) {
             if (out[i] >= "a" && out[i] <= "z" && chance(r, 30)) out[i] = bytes1(uint8(out[i]) - 32);
             if (out[i] == "-" && chance(r, 20)) out[i] = "_";
-        }
-    }
-
-    function _slice(bytes memory data, uint256 from, uint256 to) internal pure returns (bytes memory out) {
-        out = new bytes(to - from);
-        for (uint256 i = 0; i < out.length; ++i) {
-            out[i] = data[from + i];
         }
     }
 
@@ -364,7 +361,8 @@ library Gen {
             // forge-lint: disable-next-line(unsafe-typecast)
             (uint32 a, uint32 b) = (uint32(from > c.start ? from : c.start), uint32(to < c.end ? to : c.end));
             if (c.start < a) out.commitments[kept++] = _committed(t, c.start, a);
-            out.revealed[shown++] = CeremonyAttestation.RevealedRange({start: a, end: b, value: _slice(t, a, b)});
+            out.revealed[shown++] =
+                CeremonyAttestation.RevealedRange({start: a, end: b, value: AttestationBuilder.slice(t, a, b)});
             if (b < c.end) out.commitments[kept++] = _committed(t, b, c.end);
         }
         CeremonyAttestation.RevealedRange[] memory revealed = out.revealed;
@@ -382,7 +380,9 @@ library Gen {
         returns (CeremonyAttestation.RangeCommitment memory)
     {
         return CeremonyAttestation.RangeCommitment({
-            start: start, end: end, commitment: keccak256(abi.encode(start, end, _slice(t, start, end)))
+            start: start,
+            end: end,
+            commitment: keccak256(abi.encode(start, end, AttestationBuilder.slice(t, start, end)))
         });
     }
 
@@ -427,11 +427,14 @@ library Gen {
             // forge-lint: disable-next-line(unsafe-typecast)
             (uint32 start, uint32 end) = (uint32(cuts[i]), uint32(cuts[i + 1]));
             if (segmentKinds[i] == REVEAL) {
-                b.revealed[reveals++] =
-                    CeremonyAttestation.RevealedRange({start: start, end: end, value: _slice(t, start, end)});
+                b.revealed[reveals++] = CeremonyAttestation.RevealedRange({
+                    start: start, end: end, value: AttestationBuilder.slice(t, start, end)
+                });
             } else if (segmentKinds[i] == COMMIT) {
                 b.commitments[commits++] = CeremonyAttestation.RangeCommitment({
-                    start: start, end: end, commitment: keccak256(abi.encode(start, end, _slice(t, start, end)))
+                    start: start,
+                    end: end,
+                    commitment: keccak256(abi.encode(start, end, AttestationBuilder.slice(t, start, end)))
                 });
             }
         }
@@ -633,7 +636,7 @@ library Gen {
             while (to < names.length && names[to] != "&") {
                 ++to;
             }
-            bytes memory name = _slice(names, from, to);
+            bytes memory name = AttestationBuilder.slice(names, from, to);
             bytes memory value;
             if (keccak256(name) == keccak256("code_verifier") && chance(r, 95)) value = verifier;
             else if (keccak256(name) == keccak256("grant_type") && chance(r, 95)) value = "authorization_code";
@@ -658,7 +661,7 @@ library Gen {
         returns (bytes memory)
     {
         // Without its CRLF: each line below begins with one, or with another end.
-        bytes memory start = _slice(requestLine, 0, requestLine.length - 2);
+        bytes memory start = AttestationBuilder.slice(requestLine, 0, requestLine.length - 2);
         bytes memory head = chance(r, 98) ? start : mutate(r, start, HEAD_ALPHABET);
 
         // The required lines, in the profile's spelling or another.
@@ -696,7 +699,8 @@ library Gen {
         while (!(required[cut] == "\r" && required[cut + 1] == "\n")) {
             ++cut;
         }
-        return (_slice(required, 0, cut), _slice(required, cut + 2, required.length));
+        return
+            (AttestationBuilder.slice(required, 0, cut), AttestationBuilder.slice(required, cut + 2, required.length));
     }
 
     function _respellLine(Rng memory r, bytes memory line) private pure returns (bytes memory) {
@@ -704,9 +708,9 @@ library Gen {
         while (line[colon] != ":") {
             ++colon;
         }
-        bytes memory value = _slice(line, colon + 2, line.length);
+        bytes memory value = AttestationBuilder.slice(line, colon + 2, line.length);
         if (chance(r, 5)) value = headerValue(r);
-        return headerLine(r, respell(r, _slice(line, 0, colon)), value);
+        return headerLine(r, respell(r, AttestationBuilder.slice(line, 0, colon)), value);
     }
 
     function _decimal(uint256 v) internal pure returns (string memory) {
@@ -757,7 +761,7 @@ library Gen {
         returns (CeremonyAttestation.DirectionBlock memory, uint32)
     {
         // Without its CRLF: each line below begins with one, or with another end.
-        bytes memory start = _slice(requestLine, 0, requestLine.length - 2);
+        bytes memory start = AttestationBuilder.slice(requestLine, 0, requestLine.length - 2);
         bytes memory head = chance(r, 98) ? start : mutate(r, start, HEAD_ALPHABET);
         bytes memory tail = "";
         bool authorizationPlaced;
@@ -922,22 +926,17 @@ library Gen {
     }
 }
 
-/// @notice Every transcript check the verifiers run, against its copy in
-///         `TranscriptReference.sol`: equal results and equal revert data.
-/// @dev Whole sessions per stage and profile also compare the order of checks;
-///      each library helper is compared on its own.
-contract TranscriptEquivalenceTest is Test {
-    using Gen for Gen.Rng;
+/// @notice The transcript checks beside their reference, for both notarized platforms.
+abstract contract TranscriptTest is Test {
+    XTranscripts internal x;
+    GitHubTranscripts internal github;
+    RefTranscripts internal refX;
+    RefTranscripts internal refGitHub;
+    LiveHelpers internal live;
+    RefHelpers internal ref;
 
-    XTranscripts private x;
-    GitHubTranscripts private github;
-    RefTranscripts private refX;
-    RefTranscripts private refGitHub;
-    LiveHelpers private live;
-    RefHelpers private ref;
-
-    bytes32 private constant DIGEST = keccak256("digest");
-    bytes32 private constant NONCE = keccak256("nonce");
+    bytes32 internal constant DIGEST = keccak256("digest");
+    bytes32 internal constant NONCE = keccak256("nonce");
 
     function setUp() public {
         x = new XTranscripts();
@@ -949,7 +948,7 @@ contract TranscriptEquivalenceTest is Test {
     }
 
     /// @dev Both calls succeed with equal return data or revert with equal revert data.
-    function _same(address a, bytes memory callA, address b, bytes memory callB) private view returns (bool ok) {
+    function _same(address a, bytes memory callA, address b, bytes memory callB) internal view returns (bool) {
         (bool okA, bytes memory retA) = a.staticcall(callA);
         (bool okB, bytes memory retB) = b.staticcall(callB);
         assertEq(okA, okB, "one implementation accepts what the other refuses");
@@ -957,9 +956,31 @@ contract TranscriptEquivalenceTest is Test {
         return okA;
     }
 
-    function _same(address a, address b, bytes memory call) private view returns (bool) {
+    function _same(address a, address b, bytes memory call) internal view returns (bool) {
         return _same(a, call, b, call);
     }
+
+    /// @dev Both accept the request, with the join of its revealed ranges, or refuse it alike.
+    function _sameBearerHeaderRequest(CeremonyAttestation.DirectionBlock memory block_, uint32 len) internal view {
+        if (!_same(address(live), address(ref), abi.encodeCall(LiveHelpers.requireBearerHeaderRequest, (block_, len))))
+        {
+            return;
+        }
+        _same(
+            address(live),
+            abi.encodeCall(LiveHelpers.bearerHeaderRequestJoin, (block_, len)),
+            address(ref),
+            abi.encodeCall(RefHelpers.concatRevealed, (block_))
+        );
+    }
+}
+
+/// @notice Every transcript check the verifiers run, against its copy in
+///         `TranscriptReference.sol`: equal results and equal revert data.
+/// @dev Whole sessions per stage and profile also compare the order of checks;
+///      each library helper is compared on its own.
+contract TranscriptEquivalenceTest is TranscriptTest {
+    using Gen for Gen.Rng;
 
     // ─── Whole sessions ─────────────────────────────────────────────
 
@@ -1078,7 +1099,7 @@ contract TranscriptEquivalenceTest is Test {
         if (r.chance(50) && haystack.length != 0) {
             // A needle cut from the haystack, so it is found at least once.
             uint256 from = r.pick(haystack.length);
-            needle = Gen._slice(haystack, from, from + r.pick(haystack.length - from + 1));
+            needle = AttestationBuilder.slice(haystack, from, from + r.pick(haystack.length - from + 1));
         }
         _same(address(live), address(ref), abi.encodeCall(LiveHelpers.occurrences, (haystack, needle)));
     }
@@ -1104,17 +1125,7 @@ contract TranscriptEquivalenceTest is Test {
         Gen.Rng memory r = Gen.Rng(seed);
         (CeremonyAttestation.DirectionBlock memory block_, uint32 len) =
             r.identityRequest("GET /2/users/me ", "host: api.x.com");
-        if (!_same(address(live), address(ref), abi.encodeCall(LiveHelpers.requireBearerHeaderRequest, (block_, len))))
-        {
-            return;
-        }
-        // The join it returns is the join of the revealed ranges.
-        _same(
-            address(live),
-            abi.encodeCall(LiveHelpers.bearerHeaderRequestJoin, (block_, len)),
-            address(ref),
-            abi.encodeCall(RefHelpers.concatRevealed, (block_))
-        );
+        _sameBearerHeaderRequest(block_, len);
     }
 
     /// forge-config: default.fuzz.runs = 2000

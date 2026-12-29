@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test, Vm} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
 
 import {AttestationBuilder} from "./AttestationBuilder.sol";
+import {RotationLog} from "./JwtRootsBase.t.sol";
 import {CeremonyAttestation} from "../CeremonyAttestation.sol";
 import {INotaryService} from "../INotaryService.sol";
 import {NotaryService} from "../NotaryService.sol";
@@ -29,7 +29,7 @@ import {JwtRootsBase} from "../JwtRootsBase.sol";
 /// the negative ones are what a cheat has to do to a real record: change a
 /// byte, borrow a signature, wait too long, or re-sign an edited request with
 /// a key the service does trust.
-contract GoogleJwtRootsRealSessionTest is Test {
+contract GoogleJwtRootsRealSessionTest is RotationLog {
     GoogleJwtRoots roots;
     NotaryService notary;
 
@@ -135,8 +135,16 @@ contract GoogleJwtRootsRealSessionTest is Test {
         assertEq(data.received.revealed[0].end, 2571);
         assertEq(data.received.commitments.length, 0);
 
-        assertEq(_slice(record, 68, 68 + REQUEST_LINE.length), REQUEST_LINE, "the request begins at byte 68");
-        assertEq(_slice(record, 232, 232 + 17), bytes("HTTP/1.1 200 OK\r\n"), "the response begins at byte 232");
+        assertEq(
+            AttestationBuilder.slice(record, 68, 68 + REQUEST_LINE.length),
+            REQUEST_LINE,
+            "the request begins at byte 68"
+        );
+        assertEq(
+            AttestationBuilder.slice(record, 232, 232 + 17),
+            bytes("HTTP/1.1 200 OK\r\n"),
+            "the response begins at byte 232"
+        );
     }
 
     /// The libid-rs origin-form fix, proven on the wire: hyper writes the
@@ -149,7 +157,7 @@ contract GoogleJwtRootsRealSessionTest is Test {
         assertTrue(_startsWith(sent, REQUEST_LINE), "origin-form request line");
         assertEq(_indexOf(sent, "://", 0), NONE, "an absolute-form target would carry a scheme");
 
-        bytes memory rest = _slice(sent, REQUEST_LINE.length, sent.length);
+        bytes memory rest = AttestationBuilder.slice(sent, REQUEST_LINE.length, sent.length);
         assertTrue(_startsWith(rest, "host: www.googleapis.com\r\n"), "the Host the contract pins, right after it");
         assertEq(_count(sent, "\r\nhost:"), 1, "one Host header");
         assertTrue(_endsWith(sent, HEAD_BOUNDARY), "a head and no body");
@@ -188,8 +196,8 @@ contract GoogleJwtRootsRealSessionTest is Test {
         bytes memory rebuilt = AttestationBuilder.encode(
             data.authorityId,
             data.createdAt,
-            _whole(data.sent.revealed[0].value),
-            _whole(data.received.revealed[0].value)
+            AttestationBuilder.whole(data.sent.revealed[0].value),
+            AttestationBuilder.whole(data.received.revealed[0].value)
         );
         assertEq(rebuilt, record);
     }
@@ -213,7 +221,7 @@ contract GoogleJwtRootsRealSessionTest is Test {
 
         // The rotation announces the reading's keys in the order Google
         // listed them, so the event is what ties each kid to its modulus.
-        (uint64 observedAt, string[] memory announced, bytes32[] memory moduli) = _rotation();
+        (uint64 observedAt, string[] memory announced, bytes32[] memory moduli) = _rotationOf(address(roots));
         assertEq(observedAt, createdAt, "stamped with the notary's clock");
         assertEq(announced, kids, "every kid, in the fixture's order");
         assertEq(moduli.length, kids.length);
@@ -254,7 +262,10 @@ contract GoogleJwtRootsRealSessionTest is Test {
             json
         );
         bytes memory reread = AttestationBuilder.encode(
-            data.authorityId, data.createdAt, _whole(data.sent.revealed[0].value), _whole(response)
+            data.authorityId,
+            data.createdAt,
+            AttestationBuilder.whole(data.sent.revealed[0].value),
+            AttestationBuilder.whole(response)
         );
 
         GoogleJwtRoots again = _deployRoots();
@@ -328,12 +339,15 @@ contract GoogleJwtRootsRealSessionTest is Test {
         CeremonyAttestation.AttestedData memory data = this.decode(record);
         bytes memory sent = data.sent.revealed[0].value;
         bytes memory smuggled = abi.encodePacked(
-            _slice(sent, 0, REQUEST_LINE.length),
+            AttestationBuilder.slice(sent, 0, REQUEST_LINE.length),
             "x-a: b\nhost: storage.googleapis.com\r\n",
-            _slice(sent, REQUEST_LINE.length, sent.length)
+            AttestationBuilder.slice(sent, REQUEST_LINE.length, sent.length)
         );
         bytes memory forged = AttestationBuilder.encode(
-            data.authorityId, data.createdAt, _whole(smuggled), _whole(data.received.revealed[0].value)
+            data.authorityId,
+            data.createdAt,
+            AttestationBuilder.whole(smuggled),
+            AttestationBuilder.whole(data.received.revealed[0].value)
         );
         bytes memory sig = _signWith(TEST_KEY, forged);
 
@@ -355,45 +369,22 @@ contract GoogleJwtRootsRealSessionTest is Test {
         return _dechunk(_afterHead(this.decode(record).received.revealed[0].value));
     }
 
-    /// The one `KeysRotated` among the recorded logs, decoded.
-    function _rotation() private view returns (uint64 observedAt, string[] memory kids, bytes32[] memory moduli) {
-        Vm.Log[] memory logs = vm.getRecordedLogs();
-        bytes32 topic = keccak256("KeysRotated(uint64,string[],bytes32[])");
-        uint256 seen;
-        for (uint256 i = 0; i < logs.length; ++i) {
-            if (logs[i].emitter != address(roots) || logs[i].topics[0] != topic) continue;
-            ++seen;
-            (observedAt, kids, moduli) = abi.decode(logs[i].data, (uint64, string[], bytes32[]));
-        }
-        assertEq(seen, 1, "one KeysRotated per rotation");
-    }
-
     function _signWith(uint256 key, bytes memory attested) private pure returns (bytes memory) {
         bytes32 ethHash = MessageHashUtils.toEthSignedMessageHash(keccak256(attested));
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, ethHash);
         return abi.encodePacked(r, s, v);
     }
 
-    /// The JWKS layout: one revealed range covering the whole direction,
-    /// nothing committed.
-    function _whole(bytes memory transcript) private pure returns (AttestationBuilder.Direction memory) {
-        return AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: transcript})),
-            commitments: AttestationBuilder.none(),
-            length: uint32(transcript.length)
-        });
-    }
-
     function _head(bytes memory message) private pure returns (bytes memory) {
         uint256 boundary = _indexOf(message, HEAD_BOUNDARY, 0);
         assertTrue(boundary != NONE, "no head boundary");
-        return _slice(message, 0, boundary + 2);
+        return AttestationBuilder.slice(message, 0, boundary + 2);
     }
 
     function _afterHead(bytes memory message) private pure returns (bytes memory) {
         uint256 boundary = _indexOf(message, HEAD_BOUNDARY, 0);
         assertTrue(boundary != NONE, "no head boundary");
-        return _slice(message, boundary + 4, message.length);
+        return AttestationBuilder.slice(message, boundary + 4, message.length);
     }
 
     /// A strict test-side de-chunker: hex size, CRLF, data, CRLF; a zero
@@ -414,9 +405,9 @@ contract GoogleJwtRootsRealSessionTest is Test {
                 assertEq(chunked.length - at, 2, "no trailers");
                 return out;
             }
-            out = abi.encodePacked(out, _slice(chunked, at, at + size));
+            out = abi.encodePacked(out, AttestationBuilder.slice(chunked, at, at + size));
             at += size;
-            assertEq(_slice(chunked, at, at + 2), bytes("\r\n"), "CRLF after chunk data");
+            assertEq(AttestationBuilder.slice(chunked, at, at + 2), bytes("\r\n"), "CRLF after chunk data");
             at += 2;
         }
     }
@@ -446,18 +437,12 @@ contract GoogleJwtRootsRealSessionTest is Test {
     }
 
     function _startsWith(bytes memory data, bytes memory prefix) private pure returns (bool) {
-        return data.length >= prefix.length && keccak256(_slice(data, 0, prefix.length)) == keccak256(prefix);
+        return data.length >= prefix.length
+            && keccak256(AttestationBuilder.slice(data, 0, prefix.length)) == keccak256(prefix);
     }
 
     function _endsWith(bytes memory data, bytes memory suffix) private pure returns (bool) {
         return data.length >= suffix.length
-            && keccak256(_slice(data, data.length - suffix.length, data.length)) == keccak256(suffix);
-    }
-
-    function _slice(bytes memory data, uint256 from, uint256 to) private pure returns (bytes memory out) {
-        out = new bytes(to - from);
-        for (uint256 i = 0; i < out.length; ++i) {
-            out[i] = data[from + i];
-        }
+            && keccak256(AttestationBuilder.slice(data, data.length - suffix.length, data.length)) == keccak256(suffix);
     }
 }

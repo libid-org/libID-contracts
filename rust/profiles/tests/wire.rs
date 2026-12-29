@@ -58,6 +58,28 @@ trait Head {
     fn assert_head_admits(&self, wire: &[u8], body_len: usize);
 }
 
+/// The bytes hyper writes for `request`, read up to the end of its head or later.
+async fn hyper_writes(request: hyper::Request<Full<Bytes>>) -> Vec<u8> {
+    let (client, mut server) = duplex(1 << 13);
+    let (mut sender, connection) =
+        handshake(TokioIo::new(client)).await.expect("handshake");
+    tokio::spawn(connection);
+    let sending = tokio::spawn(async move { sender.send_request(request).await });
+
+    let mut wire = Vec::new();
+    let mut buf = [0u8; 2048];
+    while !wire.windows(4).any(|w| w == b"\r\n\r\n") {
+        let read = server.read(&mut buf).await.expect("read");
+        assert!(read > 0, "the connection closed before the request head");
+        wire.extend_from_slice(&buf[..read]);
+    }
+
+    // No response ever comes; the pending send fails, which is expected.
+    drop(server);
+    let _ = sending.await;
+    wire
+}
+
 impl Head for TokenSession {
     async fn head_hyper_writes(&self, body: &'static [u8]) -> Vec<u8> {
         let mut request = hyper::Request::builder()
@@ -80,24 +102,7 @@ impl Head for TokenSession {
             .body(Full::new(Bytes::from(body)))
             .expect("valid request");
 
-        let (client, mut server) = duplex(1 << 13);
-        let (mut sender, connection) =
-            handshake(TokioIo::new(client)).await.expect("handshake");
-        tokio::spawn(connection);
-        let sending = tokio::spawn(async move { sender.send_request(request).await });
-
-        let mut wire = Vec::new();
-        let mut buf = [0u8; 2048];
-        while !wire.windows(4).any(|w| w == b"\r\n\r\n") {
-            let read = server.read(&mut buf).await.expect("read");
-            assert!(read > 0, "the connection closed before the request head");
-            wire.extend_from_slice(&buf[..read]);
-        }
-
-        // No response ever comes; the pending send fails, which is expected.
-        drop(server);
-        let _ = sending.await;
-
+        let mut wire = hyper_writes(request).await;
         let end = wire
             .windows(4)
             .position(|w| w == b"\r\n\r\n")
@@ -177,10 +182,6 @@ async fn a_length_the_builder_sets_itself_is_written_once() {
     // adding its own beside it -- and keeps the value.
     let session = X.token.expect("x notarizes a token session");
     let body: &'static [u8] = b"grant_type=authorization_code&client_id=abc&code=xyz";
-    let (client, mut server) = duplex(1 << 12);
-    let (mut sender, connection) =
-        handshake(TokioIo::new(client)).await.expect("handshake");
-    tokio::spawn(connection);
     let mut request = hyper::Request::builder()
         .method(session.session.method)
         .uri(session.session.path);
@@ -197,16 +198,7 @@ async fn a_length_the_builder_sets_itself_is_written_once() {
     let request = request
         .body(Full::new(Bytes::from(body)))
         .expect("valid request");
-    let sending = tokio::spawn(async move { sender.send_request(request).await });
-    let mut wire = Vec::new();
-    let mut buf = [0u8; 1024];
-    while !wire.windows(4).any(|w| w == b"\r\n\r\n") {
-        let read = server.read(&mut buf).await.expect("read");
-        assert!(read > 0, "the connection closed before the request head");
-        wire.extend_from_slice(&buf[..read]);
-    }
-    drop(server);
-    let _ = sending.await;
+    let wire = hyper_writes(request).await;
     session.assert_head_admits(&wire, body.len());
 }
 
@@ -218,11 +210,6 @@ async fn hyper_writes_field_names_in_lower_case() {
     // -- its own names are already lowercase -- so this hands hyper a name it
     // would have to fold, and a verifier comparing against a lowercase head
     // depends on the answer.
-    let (client, mut server) = duplex(1 << 12);
-    let (mut sender, connection) =
-        handshake(TokioIo::new(client)).await.expect("handshake");
-    tokio::spawn(connection);
-
     let request = hyper::Request::builder()
         .method("POST")
         .uri("/2/oauth2/token")
@@ -230,17 +217,7 @@ async fn hyper_writes_field_names_in_lower_case() {
         .header("Content-Type", "application/x-www-form-urlencoded")
         .body(Full::new(Bytes::from_static(b"a=1")))
         .expect("valid request");
-    let sending = tokio::spawn(async move { sender.send_request(request).await });
-
-    let mut wire = Vec::new();
-    let mut buf = [0u8; 1024];
-    while !wire.windows(4).any(|w| w == b"\r\n\r\n") {
-        let read = server.read(&mut buf).await.expect("read");
-        assert!(read > 0, "the connection closed before the request head");
-        wire.extend_from_slice(&buf[..read]);
-    }
-    drop(server);
-    let _ = sending.await;
+    let wire = hyper_writes(request).await;
 
     let head = String::from_utf8_lossy(&wire).to_string();
     assert!(head.contains("\r\nhost: api.x.com\r\n"), "{head:?}");

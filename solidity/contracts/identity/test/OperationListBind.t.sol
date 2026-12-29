@@ -1,47 +1,27 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
-import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
-
 import {CeremonyProfile} from "../../ceremony/CeremonyProfile.sol";
-import {CeremonyProofVerifier} from "../../ceremony/CeremonyProofVerifier.sol";
-import {IPlatformVerifier} from "../../ceremony/IPlatformVerifier.sol";
-import {IProofVerifier} from "../../ceremony/IProofVerifier.sol";
 import {IOperationLists} from "../../ceremony/IOperationLists.sol";
 import {OperationListVector as V, operationList} from "../../ceremony/test/OperationListVector.sol";
 import {IdentityRegistry} from "../IdentityRegistry.sol";
+import {RegistrySuite} from "./RegistrySuite.t.sol";
 import {StubPlatformVerifier} from "./StubPlatformVerifier.sol";
 import {TestNodes} from "./TestNodes.sol";
 
 /// @notice The bind Consumer under `libid.operations` and under its own domain: the list cases of
 ///         TEST-CHAIN-05 and TEST-PLAT-20E, and the single form beside them.
-contract OperationListBindTest is Test {
+contract OperationListBindTest is RegistrySuite {
     bytes32 constant PLATFORM = CeremonyProfile.PLATFORM_X;
     address constant OWNER = address(0xA11CE);
 
-    IdentityRegistry registry;
     StubPlatformVerifier verifier;
 
     function setUp() public {
         vm.warp(1_770_000_100);
-        registry = IdentityRegistry(
-            address(
-                new ERC1967Proxy(address(new IdentityRegistry()), abi.encodeCall(IdentityRegistry.initialize, (OWNER)))
-            )
-        );
-        CeremonyProofVerifier pv = CeremonyProofVerifier(
-            address(
-                new ERC1967Proxy(
-                    address(new CeremonyProofVerifier()), abi.encodeCall(CeremonyProofVerifier.initialize, (OWNER))
-                )
-            )
-        );
+        _deployRegistry(OWNER);
         verifier = new StubPlatformVerifier(PLATFORM, 0);
-        vm.startPrank(OWNER);
-        registry.setProofVerifier(IProofVerifier(address(pv)));
-        pv.setVerifier(PLATFORM, 1, IPlatformVerifier(address(verifier)));
-        vm.stopPrank();
+        _enable(OWNER, PLATFORM, address(verifier));
     }
 
     /// The stub's payload for `transactionData` under `domain`, with the vector's nonce.

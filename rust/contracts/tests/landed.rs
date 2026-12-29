@@ -45,7 +45,10 @@ use alloy::{
             ResponsePayload,
             SerializedRequest,
         },
-        types::TransactionRequest,
+        types::{
+            TransactionReceipt,
+            TransactionRequest,
+        },
     },
     signers::local::PrivateKeySigner,
     transports::{
@@ -325,6 +328,15 @@ fn block_missing_matches_only_a_block_above_the_head() {
     assert!(!answer(-32001, "Resource not found").block_missing());
 }
 
+/// Seven wei sent to `SOMEONE`, mined.
+async fn pay_someone(provider: &impl Provider) -> TransactionReceipt {
+    let paid = TransactionRequest::default()
+        .with_to(SOMEONE)
+        .with_value(U256::from(7));
+    let sent = provider.send_transaction(paid).await.expect("send");
+    sent.get_receipt().await.expect("receipt")
+}
+
 /// The anvil client: both layers, a recorder under them, and anvil's first
 /// key as the wallet.
 fn on_anvil(url: Url, key: PrivateKeySigner) -> (impl Provider, Sent) {
@@ -390,16 +402,7 @@ where
 async fn on_anvil_a_read_after_a_send_goes_out_at_the_receipts_block() {
     let anvil = Anvil::new().spawn();
     let (provider, sent) = on_anvil(anvil.endpoint_url(), anvil.keys()[0].clone().into());
-    let paid = TransactionRequest::default()
-        .with_to(SOMEONE)
-        .with_value(U256::from(7));
-    let first = provider
-        .send_transaction(paid.clone())
-        .await
-        .expect("send")
-        .get_receipt()
-        .await
-        .expect("receipt");
+    let first = pay_someone(&provider).await;
     let landed = first.block_number.expect("mined");
     assert_eq!(
         provider.get_balance(SOMEONE).await.expect("balance"),
@@ -410,13 +413,7 @@ async fn on_anvil_a_read_after_a_send_goes_out_at_the_receipts_block() {
         vec![Some(BlockId::number(landed))]
     );
 
-    let second = provider
-        .send_transaction(paid)
-        .await
-        .expect("a send after a receipt goes through the pinned fillers")
-        .get_receipt()
-        .await
-        .expect("receipt");
+    let second = pay_someone(&provider).await;
     assert!(second.block_number.expect("mined") > landed);
     assert_eq!(
         sent.blocks("eth_estimateGas").last(),
@@ -578,25 +575,8 @@ async fn a_payment_whose_answer_is_lost_is_sent_once() {
 async fn an_older_receipt_never_lowers_the_landed_block() {
     let anvil = Anvil::new().spawn();
     let (provider, sent) = on_anvil(anvil.endpoint_url(), anvil.keys()[0].clone().into());
-    let paid = TransactionRequest::default()
-        .with_to(SOMEONE)
-        .with_value(U256::from(7));
-    let first = provider
-        .send_transaction(paid.clone())
-        .await
-        .expect("send")
-        .get_receipt()
-        .await
-        .expect("receipt");
-    let newest = provider
-        .send_transaction(paid)
-        .await
-        .expect("send")
-        .get_receipt()
-        .await
-        .expect("receipt")
-        .block_number
-        .expect("mined");
+    let first = pay_someone(&provider).await;
+    let newest = pay_someone(&provider).await.block_number.expect("mined");
     assert!(newest > first.block_number.expect("mined"));
     provider
         .get_transaction_receipt(first.transaction_hash)

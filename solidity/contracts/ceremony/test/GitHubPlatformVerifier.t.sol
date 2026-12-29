@@ -13,8 +13,7 @@ import {CeremonyProfile} from "../CeremonyProfile.sol";
 import {GitHubPlatformVerifier} from "../GitHubPlatformVerifier.sol";
 import {ICeremony} from "../ICeremony.sol";
 import {INotaryService} from "../INotaryService.sol";
-import {RealTlsNotaryProofTest} from "./RealTlsNotaryProof.sol";
-import {NotaryService} from "../NotaryService.sol";
+import {RealTlsNotaryProofTest} from "./RealTlsNotaryProof.t.sol";
 import {IHonkVerifier, PlatformVerifierBase} from "../PlatformVerifierBase.sol";
 import {TlsNotaryVerifierBase} from "../TlsNotaryVerifierBase.sol";
 import {XPlatformVerifier} from "../XPlatformVerifier.sol";
@@ -25,25 +24,7 @@ import {XPlatformVerifier} from "../XPlatformVerifier.sol";
 contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     using AttestationBuilder for AttestationBuilder.Direction;
 
-    GitHubPlatformVerifier verifier;
-    address honk;
-    NotaryService notary;
-    uint256 quote;
-
-    uint256 constant FEE = 0.001 ether;
     uint64 constant ALLOWANCE = CeremonyProfile.FUTURE_OBSERVATION_ALLOWANCE_SECONDS_GITHUB;
-    uint64 constant T0 = 1_770_000_000;
-
-    bytes32 constant DOMAIN = keccak256(bytes("libid.bind-identity"));
-    bytes32 constant AUTH_NONCE = bytes32(uint256(0x5555555555555555555555555555555555555555555555555555555555555555));
-    /// The digest the fixtures are made for; set in `setUp`.
-    bytes32 digest;
-    bytes32 constant TOKEN_COMMITMENT = bytes32(uint256(0x1111));
-    bytes32 constant IDENTITY_COMMITMENT = bytes32(uint256(0x2222));
-    bytes32 constant ID_COMMITMENT = bytes32(uint256(0x3333));
-    bytes32 constant HANDLE_COMMITMENT = bytes32(uint256(0x4444));
-    /// Whatever else the response hides: the status, the other members.
-    bytes32 constant OTHER = bytes32(uint256(0x5555));
 
     /// The fixture account's nodes, from Python's hashlib:
     ///   hashlib.sha256(b"libid.github.user-id583231")
@@ -51,33 +32,15 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     bytes32 constant ID_NODE = 0x475902b27989feb395b9b0cd3156aa573a9676c13155b8e7e3ddaf3e77181847;
     bytes32 constant HANDLE_NODE = 0x381fb9d7d3b01214e58b94202ea10f78e169adef68bcc20d40c130deca6dfe74;
 
-    function setUp() public {
-        digest = CeremonyAuthorization.digest(DOMAIN, 1, AUTH_NONCE, _txData());
-        vm.warp(T0 + 10);
-        NotaryService nImpl = new NotaryService();
-        notary = NotaryService(
-            address(
-                new ERC1967Proxy(
-                    address(nImpl), abi.encodeCall(NotaryService.initialize, (OWNER, vm.addr(NOTARY_KEY), FEE))
-                )
-            )
+    function _implementation(INotaryService notary_, IHonkVerifier honk_)
+        internal
+        override
+        returns (address, bytes memory)
+    {
+        return (
+            address(new GitHubPlatformVerifier()),
+            abi.encodeCall(GitHubPlatformVerifier.initialize, (OWNER, notary_, honk_))
         );
-        honk = HonkStub.deploy(HonkStub.BEARER_LINK);
-        address honkAddr = honk;
-        GitHubPlatformVerifier vImpl = new GitHubPlatformVerifier();
-        verifier = GitHubPlatformVerifier(
-            address(
-                new ERC1967Proxy(
-                    address(vImpl),
-                    abi.encodeCall(
-                        GitHubPlatformVerifier.initialize,
-                        (OWNER, INotaryService(address(notary)), IHonkVerifier(honkAddr))
-                    )
-                )
-            )
-        );
-        quote = verifier.quote();
-        vm.deal(address(this), 100 ether);
     }
 
     /// The head the browser sends on the exchange: the two headers the profile
@@ -133,19 +96,10 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
         );
     }
 
-    /// One revealed run over the whole request, the shape `github/v1` fixes for its exchange.
-    function _wholeSent(bytes memory whole) private pure returns (AttestationBuilder.Direction memory) {
-        return AttestationBuilder.Direction({
-            revealed: AttestationBuilder.one(AttestationBuilder.Range({start: 0, value: whole})),
-            commitments: AttestationBuilder.none(),
-            length: uint32(whole.length)
-        });
-    }
-
     /// The honest exchange request; the verifier locates its body by the HTTP framing.
     function _exchangeSent() private view returns (AttestationBuilder.Direction memory) {
         bytes memory body = _exchangeBody();
-        return _wholeSent(abi.encodePacked(_exchangeHead(body.length), body));
+        return AttestationBuilder.whole(abi.encodePacked(_exchangeHead(body.length), body));
     }
 
     /// The exchange response: the bearer committed and framed by the revealed
@@ -160,8 +114,7 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     }
 
     function _exchange(bytes32 authority) private view returns (ICeremony.Attestation memory) {
-        bytes memory attested = AttestationBuilder.encode(authority, T0, _exchangeSent(), _exchangeResponse());
-        return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
+        return _signed(authority, _exchangeSent(), _exchangeResponse());
     }
 
     /// The honest identity read, the bearer committed, from `authority`.
@@ -206,50 +159,22 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
             )
             .commit("gho_TOKENTOKENTOKEN", IDENTITY_COMMITMENT)
             .reveal("\r\nconnection: close\r\n\r\n");
-        bytes memory attested = AttestationBuilder.encode(authority, T0, sent, received);
-        return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
-    }
-
-    function _txData() private pure returns (bytes memory) {
-        return abi.encode(address(0xBEEF));
+        return _signed(authority, sent, received);
     }
 
     /// The `github/v1` payload the fixtures are made for.
     function _payload() internal view override returns (TlsNotaryVerifierBase.TlsNotaryProof memory s) {
-        s.ceremonyVersion = 1;
-        s.operationDomain = DOMAIN;
-        s.authorizationNonce = AUTH_NONCE;
-        s.transactionData = _txData();
-        s.proof = hex"00";
+        s = _authorized();
         s.tokenSession = _exchange(CeremonyProfile.AUTHORITY_GITHUB);
         s.identitySession = _identity(CeremonyProfile.AUTHORITY_GITHUB_API);
         s.idNode = ID_NODE;
         s.handleNode = HANDLE_NODE;
     }
 
-    function run(TlsNotaryVerifierBase.TlsNotaryProof memory s)
-        external
-        payable
-        returns (ICeremony.VerifiedClaim memory)
-    {
-        return verifier.verify{value: msg.value}(abi.encode(s));
-    }
-
     // ─── The happy path ─────────────────────────────────────────────
 
     function test_verifiesAWholeGitHubCeremony() public {
-        ICeremony.VerifiedClaim memory f = this.run{value: quote}(_payload());
-        // Passed through from the payload; the stubbed proof accepts any nodes.
-        assertEq(f.idNode, ID_NODE);
-        assertEq(f.handleNode, HANDLE_NODE);
-        assertEq(string(f.clientIdentifier), "Iv1.8a61f9b3a7aba766");
-        assertEq(f.sessionId, digest);
-        assertEq(f.operationDomain, DOMAIN);
-        assertEq(f.transactionData, _txData());
-        assertEq(f.ceremonyVersion, 1);
-        // Section 2.2: evidence time less the profile's allowance, a
-        // conservative watermark.
-        assertEq(f.metadataObservedAt, T0 - ALLOWANCE);
+        _assertHonestClaim(this.run{value: quote}(_payload()));
     }
 
     /// @dev The `Iv1.` prefix is why the serializer-safe set includes the dot.
@@ -272,9 +197,8 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
         returns (TlsNotaryVerifierBase.TlsNotaryProof memory s)
     {
         s = _payload();
-        AttestationBuilder.Direction memory sent = _wholeSent(abi.encodePacked(head, body));
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_GITHUB, T0, sent, _exchangeResponse());
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        AttestationBuilder.Direction memory sent = AttestationBuilder.whole(abi.encodePacked(head, body));
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_GITHUB, sent, _exchangeResponse());
     }
 
     /// @dev REQ-PLAT-61, TEST-PLAT-12: fields out of order fail at byte 0,
@@ -810,53 +734,43 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
         pure
         returns (ICeremony.Attestation memory)
     {
-        bytes memory bearer = "gho_TOKENTOKENTOKEN";
-        uint32 start = uint32(head.length);
-        uint32 end = start + uint32(bearer.length);
-        AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.two(
-                AttestationBuilder.Range({start: 0, value: head}), AttestationBuilder.Range({start: end, value: tail})
-            ),
-            commitments: AttestationBuilder.one(
-                AttestationBuilder.Commitment({start: start, end: end, value: IDENTITY_COMMITMENT})
-            ),
-            length: end + uint32(tail.length)
-        });
-        bytes memory attested =
-            AttestationBuilder.encode(CeremonyProfile.AUTHORITY_GITHUB_API, T0, sent, _identityResponse());
-        return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
+        AttestationBuilder.Direction memory sent = _bearerRequest(head, "gho_TOKENTOKENTOKEN", tail);
+        return _signed(CeremonyProfile.AUTHORITY_GITHUB_API, sent, _identityResponse());
     }
 
-    string constant RUST_SESSION = "contracts/ceremony/test/fixtures/github-ceremony-session.json";
+    function _platformName() internal pure override returns (string memory) {
+        return "github";
+    }
 
-    /// @dev Verifies the session libid-rs's Rust pipeline produces, signatures unedited.
-    ///      Generated by `cargo run -p libid-tlsn --example ceremony_fixtures` in libid-rs.
-    function test_verifiesTheRecordsLibidRsProduces() public {
-        string memory json = vm.readFile(RUST_SESSION);
-        assertEq(vm.parseJsonBytes32(json, ".authorization_digest"), digest, "derived from this suite's digest");
-        assertEq(vm.parseJsonBytes32(json, ".authorization_nonce"), AUTH_NONCE);
-        assertEq(vm.parseJsonAddress(json, ".notary"), vm.addr(NOTARY_KEY), "signed by the key this suite trusts");
-        assertEq(uint64(vm.parseJsonUint(json, ".created_at")), T0);
-        // The identity response keeps GitHub's pretty-printing for the pinned media type.
+    function _otherPlatformName() internal pure override returns (string memory) {
+        return "x";
+    }
+
+    function _clientIdentifier() internal pure override returns (string memory) {
+        return "Iv1.8a61f9b3a7aba766";
+    }
+
+    function _capturedClientIdentifier() internal pure override returns (string memory) {
+        return "Ov23liIOfT7uQ9707Fpz";
+    }
+
+    function _allowance() internal pure override returns (uint64) {
+        return ALLOWANCE;
+    }
+
+    /// @dev The identity response keeps GitHub's pretty-printing for the pinned media type.
+    function test_theIdentityRecordKeepsGitHubsPrettyPrinting() public view {
         assertTrue(
-            AttestationBuilder.contains(vm.parseJsonBytes(json, ".identity.received"), bytes('"login": "OctoCat"')),
-            "the fixture carries GitHub's pretty-printed response"
+            AttestationBuilder.contains(
+                vm.parseJsonBytes(vm.readFile(_session()), ".identity.received"), bytes('"login": "OctoCat"')
+            )
         );
-
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = AttestationBuilder.fixtureSession(json, ".token");
-        s.identitySession = AttestationBuilder.fixtureSession(json, ".identity");
-        ICeremony.VerifiedClaim memory f = this.run{value: quote}(s);
-        assertEq(f.idNode, ID_NODE);
-        assertEq(f.handleNode, HANDLE_NODE);
-        assertEq(string(f.clientIdentifier), "Iv1.8a61f9b3a7aba766");
-        assertEq(f.sessionId, digest);
     }
 
     /// @dev The record reveals the anchors and the id's terminator, and
     ///      neither value in any case.
     function test_theIdentityRecordRevealsNeitherTheIdNorTheLogin() public view {
-        bytes memory attested = AttestationBuilder.fixtureSession(vm.readFile(RUST_SESSION), ".identity").attestedData;
+        bytes memory attested = AttestationBuilder.fixtureSession(vm.readFile(_session()), ".identity").attestedData;
         assertFalse(AttestationBuilder.contains(attested, "583231"), "the id");
         assertFalse(AttestationBuilder.contains(attested, "OctoCat"), "the login");
         assertFalse(AttestationBuilder.contains(attested, "octocat"), "the folded login");
@@ -867,7 +781,7 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     /// @dev The fixture opening, SHA-256(value || blinder), matches the signed
     ///      commitments, and the framing finds exactly those two.
     function test_theWitnessOpensTheCommitmentsTheFramingFinds() public view {
-        string memory json = vm.readFile(RUST_SESSION);
+        string memory json = vm.readFile(_session());
         assertEq(vm.parseJsonString(json, ".identity_link_witness.id.value"), "583231");
         assertEq(vm.parseJsonString(json, ".identity_link_witness.handle.value"), "OctoCat");
 
@@ -882,48 +796,6 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
             CeremonyAttestation.requireFramedInteger(CeremonyAttestation.framing(data.received), '"id":').commitment, id
         );
         assertEq(CeremonyAttestation.requireFramedCommitment(data.received, '"login":"', '"').commitment, handle);
-    }
-
-    function decode(bytes calldata attested) external pure returns (CeremonyAttestation.AttestedData memory) {
-        return CeremonyAttestation.decode(attested);
-    }
-
-    string constant RUST_SESSION_PROOF = "contracts/ceremony/test/fixtures/github-ceremony-session-proof.json";
-
-    function _platformVerifier() internal view override returns (PlatformVerifierBase) {
-        return verifier;
-    }
-
-    function _notary() internal view override returns (INotaryService) {
-        return INotaryService(address(notary));
-    }
-
-    function _session() internal pure override returns (string memory) {
-        return RUST_SESSION;
-    }
-
-    function _proofFile() internal pure override returns (string memory) {
-        return RUST_SESSION_PROOF;
-    }
-
-    function _otherSession() internal pure override returns (string memory) {
-        return "contracts/ceremony/test/fixtures/x-ceremony-session.json";
-    }
-
-    /// @dev A real proof outputs the hashlib nodes for `583231` and `octocat`.
-    function test_verifiesARealProofOfTheRecordsLibidRsProduces() public {
-        (TlsNotaryVerifierBase.TlsNotaryProof memory s, address circuit, bytes32[] memory proved) = _realProofPayload();
-        assertEq(proved.length, 16);
-        vm.expectCall(circuit, abi.encodeCall(IHonkVerifier.verify, (s.proof, proved)));
-        ICeremony.VerifiedClaim memory f = this.run{value: quote}(s);
-        assertEq(f.idNode, 0x475902b27989feb395b9b0cd3156aa573a9676c13155b8e7e3ddaf3e77181847, "hashlib idNode");
-        assertEq(f.handleNode, 0x381fb9d7d3b01214e58b94202ea10f78e169adef68bcc20d40c130deca6dfe74, "hashlib handleNode");
-        assertEq(string(f.clientIdentifier), "Iv1.8a61f9b3a7aba766");
-        assertEq(f.sessionId, digest);
-        assertEq(f.operationDomain, DOMAIN);
-        assertEq(f.transactionData, _txData());
-        assertEq(f.ceremonyVersion, 1);
-        assertEq(f.metadataObservedAt, T0 - ALLOWANCE);
     }
 
     /// @dev This suite's GitHub sessions and proof are refused by an X verifier.
@@ -964,44 +836,18 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
         assertEq(f.handleNode, HANDLE_NODE);
     }
 
-    string constant REAL_SESSION = "contracts/ceremony/test/fixtures/github-ceremony-real.json";
-
-    /// @dev A captured ceremony (libid-rs `examples/capture_ceremony.rs`):
-    ///      its token session and identity request pass every transcript check.
+    /// @dev A captured session passes every transcript check.
     function test_theRealTokenSessionAndIdentityRequestVerify() public {
-        string memory json = vm.readFile(REAL_SESSION);
-        ICeremony.Attestation memory token = AttestationBuilder.fixtureSession(json, ".token");
-        ICeremony.Attestation memory identity = AttestationBuilder.fixtureSession(json, ".identity");
-        CeremonyAttestation.AttestedData memory tokenData = notary.verify{value: FEE}(token.attestedData, token.proof);
-        CeremonyAttestation.AttestedData memory identityData =
-            notary.verify{value: FEE}(identity.attestedData, identity.proof);
-        assertEq(tokenData.authorityId, CeremonyProfile.AUTHORITY_GITHUB);
-        assertEq(identityData.authorityId, CeremonyProfile.AUTHORITY_GITHUB_API);
+        (CeremonyAttestation.AttestedData memory token, CeremonyAttestation.AttestedData memory identity) = _captured();
+        assertEq(token.authorityId, CeremonyProfile.AUTHORITY_GITHUB);
+        assertEq(identity.authorityId, CeremonyProfile.AUTHORITY_GITHUB_API);
 
         GitHubTranscripts transcripts = new GitHubTranscripts();
-        (bytes memory clientId, bytes32 tokenCommitment) = transcripts.tokenTranscript(
-            tokenData,
-            vm.parseJsonBytes32(json, ".authorization_digest"),
-            vm.parseJsonBytes32(json, ".authorization_nonce")
-        );
-        assertEq(string(clientId), "Ov23liIOfT7uQ9707Fpz");
-        assertTrue(tokenCommitment != bytes32(0));
-        assertEq(transcripts.identityRequest(identityData), identityData.sent.commitments[0].commitment);
-    }
-
-    /// @dev The whole captured record: its response reveals the anchors and
-    ///      commits the login and the id.
-    function test_verifiesTheRecordsACeremonyProduced() public {
-        string memory json = vm.readFile(REAL_SESSION);
-        assertEq(vm.parseJsonBytes32(json, ".authorization_digest"), digest, "bound to this suite's digest");
-        vm.warp(vm.parseJsonUint(json, ".identity.created_at") + 60);
-
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = AttestationBuilder.fixtureSession(json, ".token");
-        s.identitySession = AttestationBuilder.fixtureSession(json, ".identity");
-        ICeremony.VerifiedClaim memory f = this.run{value: quote}(s);
-        assertEq(string(f.clientIdentifier), "Ov23liIOfT7uQ9707Fpz");
-        assertEq(f.sessionId, digest);
+        (bytes32 sessionDigest, bytes32 nonce) = _capturedAuthorization();
+        (bytes memory client, bytes32 commitment) = transcripts.tokenTranscript(token, sessionDigest, nonce);
+        assertEq(string(client), _capturedClientIdentifier());
+        assertTrue(commitment != bytes32(0));
+        assertEq(transcripts.identityRequest(identity), identity.sent.commitments[0].commitment);
     }
 
     /// @dev The wrong authority is still refused before any field is read.
@@ -1009,8 +855,7 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
         bytes memory attested = s.identitySession.attestedData;
         attested[0] = bytes1(uint8(attested[0]) ^ 0x01);
-        s.identitySession =
-            ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
+        s.identitySession = _signed(attested);
         vm.expectPartialRevert(PlatformVerifierBase.WrongAuthority.selector);
         this.run{value: quote}(s);
     }
@@ -1018,27 +863,14 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     /// The honest identity read, with extra revealed header lines after the
     /// request line.
     function _identityWithHeadPrefix(string memory extraHeaders) private pure returns (ICeremony.Attestation memory) {
-        bytes memory head = abi.encodePacked(
-            "GET /user HTTP/1.1\r\n",
-            extraHeaders,
-            "accept: application/vnd.github+json\r\nhost: api.github.com\r\nauthorization: Bearer "
+        return _identityWithHead(
+            abi.encodePacked(
+                "GET /user HTTP/1.1\r\n",
+                extraHeaders,
+                "accept: application/vnd.github+json\r\nhost: api.github.com\r\nauthorization: Bearer "
+            ),
+            "\r\nconnection: close\r\n\r\n"
         );
-        bytes memory bearer = "gho_TOKENTOKENTOKEN";
-        bytes memory tail = "\r\nconnection: close\r\n\r\n";
-        uint32 start = uint32(head.length);
-        uint32 end = start + uint32(bearer.length);
-        AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.two(
-                AttestationBuilder.Range({start: 0, value: head}), AttestationBuilder.Range({start: end, value: tail})
-            ),
-            commitments: AttestationBuilder.one(
-                AttestationBuilder.Commitment({start: start, end: end, value: IDENTITY_COMMITMENT})
-            ),
-            length: end + uint32(tail.length)
-        });
-        bytes memory attested =
-            AttestationBuilder.encode(CeremonyProfile.AUTHORITY_GITHUB_API, T0, sent, _identityResponse());
-        return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
     }
 
     /// A committed request line passes coverage and fails the origin rule.
@@ -1055,9 +887,8 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
             ),
             length: 40 + uint32(whole.length)
         });
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_GITHUB, T0, sent, _exchangeResponse());
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_GITHUB, sent, _exchangeResponse());
         vm.expectRevert(abi.encodeWithSelector(TlsNotaryVerifierBase.RequestLineNotAtOrigin.selector, uint32(40)));
         this.run{value: quote}(s);
     }
@@ -1074,9 +905,8 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
             ),
             length: wholeEnd + 8
         });
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_GITHUB, T0, sent, _exchangeResponse());
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_GITHUB, sent, _exchangeResponse());
         vm.expectRevert(abi.encodeWithSelector(TlsNotaryVerifierBase.WrongTokenRequestLayout.selector, 1, 1));
         this.run{value: quote}(s);
     }
@@ -1089,10 +919,9 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
             "host: github.com\r\ncontent-type: application/json\r\naccept: application/json\r\nconnection: close\r\n",
             body.length
         );
-        AttestationBuilder.Direction memory sent = _wholeSent(abi.encodePacked(head, body));
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_GITHUB, T0, sent, _exchangeResponse());
+        AttestationBuilder.Direction memory sent = AttestationBuilder.whole(abi.encodePacked(head, body));
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_GITHUB, sent, _exchangeResponse());
         vm.expectRevert(TlsNotaryVerifierBase.WrongTokenRequestHead.selector);
         this.run{value: quote}(s);
     }
@@ -1105,10 +934,9 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
             "accept: application/json\r\nconnection: close\r\n",
             body.length
         );
-        AttestationBuilder.Direction memory sent = _wholeSent(abi.encodePacked(head, body));
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_GITHUB, T0, sent, _exchangeResponse());
+        AttestationBuilder.Direction memory sent = AttestationBuilder.whole(abi.encodePacked(head, body));
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_GITHUB, sent, _exchangeResponse());
         ICeremony.VerifiedClaim memory f = this.run{value: quote}(s);
         assertEq(f.handleNode, HANDLE_NODE);
     }
@@ -1130,17 +958,9 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     function test_rejectsAnExchangeResponseWithNoRevealedAnchors() public {
         AttestationBuilder.Direction memory received;
         received.okHead("OK", bytes32(uint256(0x88))).commit(new bytes(61), TOKEN_COMMITMENT);
-        bytes memory a = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_GITHUB, T0, _exchangeSent(), received);
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.tokenSession = ICeremony.Attestation({attestedData: a, proof: AttestationBuilder.sign(NOTARY_KEY, a)});
+        s.tokenSession = _signed(CeremonyProfile.AUTHORITY_GITHUB, _exchangeSent(), received);
         vm.expectRevert(CeremonyAttestation.NoFramedCommitment.selector);
-        this.run{value: quote}(s);
-    }
-
-    function test_rejectsAPayloadForAnotherCeremonyVersion() public {
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
-        s.ceremonyVersion = 2;
-        vm.expectRevert(abi.encodeWithSelector(PlatformVerifierBase.WrongCeremonyVersion.selector, 1, 2));
         this.run{value: quote}(s);
     }
 

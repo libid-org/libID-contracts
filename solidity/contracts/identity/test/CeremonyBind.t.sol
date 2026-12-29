@@ -2,7 +2,6 @@
 pragma solidity ^0.8.24;
 
 import {Test, Vm} from "forge-std/Test.sol";
-import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
 import {CeremonyAuthorization} from "../../ceremony/CeremonyAuthorization.sol";
 import {CeremonyProfile} from "../../ceremony/CeremonyProfile.sol";
@@ -16,12 +15,11 @@ import {StubPlatformVerifier} from "./StubPlatformVerifier.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {RegistrySuite} from "./RegistrySuite.t.sol";
 
 /// @notice IdentityRegistry wearing the Consumer role, over a real Proof Verifier
 ///         and a stubbed Platform Verifier.
-contract CeremonyBindTest is Test {
-    IdentityRegistry registry;
-    CeremonyProofVerifier proofVerifier;
+contract CeremonyBindTest is RegistrySuite {
     StubPlatformVerifier verifier;
 
     address constant OWNER = address(0xA11CE);
@@ -42,17 +40,9 @@ contract CeremonyBindTest is Test {
 
     /// A fresh registry, Proof Verifier and Platform Verifier on the current chain.
     function _deploy() private {
-        IdentityRegistry impl = new IdentityRegistry();
-        registry = IdentityRegistry(
-            address(new ERC1967Proxy(address(impl), abi.encodeCall(IdentityRegistry.initialize, (OWNER))))
-        );
-        CeremonyProofVerifier pvImpl = new CeremonyProofVerifier();
-        proofVerifier = CeremonyProofVerifier(
-            address(new ERC1967Proxy(address(pvImpl), abi.encodeCall(CeremonyProofVerifier.initialize, (OWNER))))
-        );
+        _deployRegistry(OWNER);
 
         vm.startPrank(OWNER);
-        registry.setProofVerifier(IProofVerifier(address(proofVerifier)));
         verifier = new StubPlatformVerifier(PLATFORM, FEE);
         proofVerifier.setVerifier(PLATFORM, 1, IPlatformVerifier(address(verifier)));
         vm.stopPrank();
@@ -87,6 +77,13 @@ contract CeremonyBindTest is Test {
     function _bind(bytes memory payload, uint256 value, uint256 feeAmount, address feeReceiver) private {
         vm.prank(WALLET);
         registry.bind{value: value}(PLATFORM, 1, payload, "", false, feeAmount, feeReceiver);
+    }
+
+    /// The wallet's bind of `payload` with `value` and no service fee, refused with `reason`.
+    function _refuses(bytes memory payload, uint256 value, bytes memory reason) private {
+        vm.prank(WALLET);
+        vm.expectRevert(reason);
+        registry.bind{value: value}(PLATFORM, 1, payload, "", false, 0, address(0));
     }
 
     function _digest(bytes memory txData, bytes32 nonce) private pure returns (bytes32) {
@@ -151,9 +148,7 @@ contract CeremonyBindTest is Test {
 
     function test_rejectsAnyValueOtherThanTheQuote() public {
         bytes memory p = _payload(WALLET, bytes32(uint256(3)));
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.WrongBindValue.selector, FEE, FEE - 1));
-        registry.bind{value: FEE - 1}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE - 1, abi.encodeWithSelector(IdentityRegistry.WrongBindValue.selector, FEE, FEE - 1));
     }
 
     // ─── The digest is its own replay nullifier ─────────────────────
@@ -165,9 +160,7 @@ contract CeremonyBindTest is Test {
         bytes32 digest = _digest(WALLET, bytes32(uint256(9)));
         assertTrue(registry.digestSpent(digest));
 
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.DigestAlreadySpent.selector, digest));
-        registry.bind{value: FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE, abi.encodeWithSelector(IdentityRegistry.DigestAlreadySpent.selector, digest));
     }
 
     /// @dev Re-proving under a fresh nonce is always available.
@@ -188,9 +181,7 @@ contract CeremonyBindTest is Test {
         _bind(p, FEE + SERVICE_FEE, SERVICE_FEE, HOST);
         assertEq(HOST.balance, SERVICE_FEE);
 
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.DigestAlreadySpent.selector, digest));
-        registry.bind{value: FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE, abi.encodeWithSelector(IdentityRegistry.DigestAlreadySpent.selector, digest));
 
         vm.chainId(block.chainid + 1);
         _deploy();
@@ -209,34 +200,26 @@ contract CeremonyBindTest is Test {
         assertEq(registry.resolveHandle(PLATFORM, "alice"), WALLET);
         assertTrue(registry.digestSpent(digest));
 
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.DigestAlreadySpent.selector, digest));
-        registry.bind{value: FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE, abi.encodeWithSelector(IdentityRegistry.DigestAlreadySpent.selector, digest));
     }
 
     // ─── The authorization predicate ────────────────────────────────
 
     function test_rejectsAProofSpentAtAnotherAddress() public {
         bytes memory p = _payload(address(0xDEAD), bytes32(uint256(4)));
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.NotProofTarget.selector, address(0xDEAD), WALLET));
-        registry.bind{value: FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE, abi.encodeWithSelector(IdentityRegistry.NotProofTarget.selector, address(0xDEAD), WALLET));
     }
 
     /// @dev REQ-COMMON-01F: one exact encoding, and trailing bytes refused.
     function test_rejectsMalformedTransactionData() public {
         bytes memory p = _payload(DOMAIN, abi.encodePacked(_txData(WALLET), hex"00"), bytes32(uint256(5)));
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.BadTransactionData.selector, 33));
-        registry.bind{value: FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE, abi.encodeWithSelector(IdentityRegistry.BadTransactionData.selector, 33));
     }
 
     /// @dev Transaction data that also names a fee is not `abi.encode(target)`.
     function test_rejectsTransactionDataThatNamesAFee() public {
         bytes memory p = _payload(DOMAIN, abi.encode(WALLET, SERVICE_FEE, HOST), bytes32(uint256(25)));
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.BadTransactionData.selector, 96));
-        registry.bind{value: FEE + SERVICE_FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE + SERVICE_FEE, abi.encodeWithSelector(IdentityRegistry.BadTransactionData.selector, 96));
     }
 
     // ─── The operation domain ───────────────────────────────────────
@@ -245,9 +228,7 @@ contract CeremonyBindTest is Test {
     function test_rejectsAForeignOperationDomain() public {
         bytes32 foreign = keccak256(bytes("someone.else.operation"));
         bytes memory p = _payload(foreign, WALLET, bytes32(uint256(6)));
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IOperationLists.ForeignOperationDomain.selector, foreign));
-        registry.bind{value: FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE, abi.encodeWithSelector(IOperationLists.ForeignOperationDomain.selector, foreign));
     }
 
     // ─── The Supported Version Set ──────────────────────────────────
@@ -355,32 +336,24 @@ contract CeremonyBindTest is Test {
 
     function test_rejectsShortTransactionData() public {
         bytes memory p = _payload(DOMAIN, abi.encodePacked(WALLET), bytes32(uint256(21)));
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.BadTransactionData.selector, 20));
-        registry.bind{value: FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE, abi.encodeWithSelector(IdentityRegistry.BadTransactionData.selector, 20));
     }
 
     function test_rejectsEmptyTransactionData() public {
         bytes memory p = _payload(DOMAIN, hex"", bytes32(uint256(22)));
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.BadTransactionData.selector, 0));
-        registry.bind{value: FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE, abi.encodeWithSelector(IdentityRegistry.BadTransactionData.selector, 0));
     }
 
     /// @dev Caught before verification: the shortfall is known without decoding the payload.
     function test_rejectsOneWeiLessThanTheQuote() public {
         bytes memory p = _payload(WALLET, bytes32(uint256(23)));
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.WrongBindValue.selector, FEE, FEE - 1));
-        registry.bind{value: FEE - 1}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE - 1, abi.encodeWithSelector(IdentityRegistry.WrongBindValue.selector, FEE, FEE - 1));
     }
 
     /// @dev Caught after verification: value above the quote is the fee, and the call named none.
     function test_rejectsOneWeiMoreThanTheBindCosts() public {
         bytes memory p = _payload(WALLET, bytes32(uint256(24)));
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.WrongFeeValue.selector, 0, 1));
-        registry.bind{value: FEE + 1}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE + 1, abi.encodeWithSelector(IdentityRegistry.WrongFeeValue.selector, 0, 1));
     }
 
     function test_setProofVerifierIsOwnerOnlyAndNonZero() public {
@@ -402,9 +375,7 @@ contract CeremonyBindTest is Test {
 
     function test_theDomainIsJudgedBeforeTransactionDataIsDecoded() public {
         bytes memory p = _payload(keccak256("other"), hex"00", bytes32(uint256(40)));
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IOperationLists.ForeignOperationDomain.selector, keccak256("other")));
-        registry.bind{value: FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE, abi.encodeWithSelector(IOperationLists.ForeignOperationDomain.selector, keccak256("other")));
     }
 
     function test_onePayloadIsSpentOnceAcrossTwoVerifierVersions() public {
@@ -521,9 +492,7 @@ contract CeremonyBindTest is Test {
         _bind(p, FEE + SERVICE_FEE, SERVICE_FEE, HOST);
         assertTrue(registry.digestSpent(digest));
 
-        vm.prank(WALLET);
-        vm.expectRevert(abi.encodeWithSelector(IdentityRegistry.DigestAlreadySpent.selector, digest));
-        registry.bind{value: FEE}(PLATFORM, 1, p, "", false, 0, address(0));
+        _refuses(p, FEE, abi.encodeWithSelector(IdentityRegistry.DigestAlreadySpent.selector, digest));
     }
 
     /// @dev A fee that cannot be delivered reverts the bind and leaves the digest unspent.
