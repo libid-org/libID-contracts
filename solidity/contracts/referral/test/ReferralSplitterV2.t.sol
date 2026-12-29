@@ -11,7 +11,7 @@ import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.s
 import {HandleEscrow, NATIVE_TOKEN} from "../../escrow/HandleEscrow.sol";
 import {IIdentityRegistry} from "../../identity/IIdentityRegistry.sol";
 import {ReferralSplitterV2} from "../ReferralSplitterV2.sol";
-import {SplitterSuite} from "./SplitterSuite.t.sol";
+import {RefusingHolder, SplitterSuite} from "./SplitterSuite.t.sol";
 
 /// @notice The upgradeable splitter behind the registry's `bindWithFeeCall`, over a
 ///         real registry, Proof Verifier and escrow, and a stubbed Platform Verifier.
