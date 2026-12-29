@@ -41,11 +41,7 @@ abstract contract XForgerySuite is TlsNotarySuite {
         returns (ICeremony.Attestation memory)
     {
         AttestationBuilder.Direction memory received;
-        received.okHead("OK", bytes32(uint256(0x8888)))
-            .reveal('"access_token":"')
-            .commit("BEARERBEARER", TOKEN_COMMITMENT)
-            .reveal('"')
-            .commit(new bytes(24), bytes32(uint256(0x9999)));
+        received = _framedBearer(received.okHead("OK", bytes32(uint256(0x8888))));
         return _signed(CeremonyProfile.AUTHORITY_X_API, sent, received);
     }
 
