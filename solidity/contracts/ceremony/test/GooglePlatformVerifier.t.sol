@@ -2,7 +2,6 @@
 pragma solidity ^0.8.24;
 
 import {HonkStub} from "./HonkStub.sol";
-import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
 import {CeremonyAuthorization} from "../CeremonyAuthorization.sol";
@@ -11,13 +10,14 @@ import {GooglePlatformVerifier, IJwtRoots, OidcPlatformVerifierBase} from "../Go
 import {ICeremony} from "../ICeremony.sol";
 import {INotaryService} from "../INotaryService.sol";
 import {IHonkVerifier, PlatformVerifierBase} from "../PlatformVerifierBase.sol";
+import {RealOidcProofTest} from "./RealOidcProof.t.sol";
 import {TrustingJwtRoots} from "./TrustingJwtRoots.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {TlsNotaryVerifierBase} from "../TlsNotaryVerifierBase.sol";
 
 /// @notice The `google/v1` profile: no notarized session, Notary Service or fee;
 ///         the digest is a public proof input.
-contract GooglePlatformVerifierTest is Test {
+contract GooglePlatformVerifierTest is RealOidcProofTest {
     GooglePlatformVerifier verifier;
     TrustingJwtRoots roots;
     address honk;
@@ -137,7 +137,11 @@ contract GooglePlatformVerifierTest is Test {
 
     /// @dev A real oidc-google proof whose nonce is the digest for `_payload`.
     ///      The fixture's `source` field says how it was made.
-    function _realProof() private returns (GooglePlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) {
+    function _realProof()
+        internal
+        override
+        returns (OidcPlatformVerifierBase real, OidcPlatformVerifierBase.OidcProof memory s)
+    {
         string memory json = vm.readFile("contracts/ceremony/test/fixtures/google-ceremony-proof.json");
         address honkVerifier = vm.deployCode(HonkStub.GOOGLE);
         real = GooglePlatformVerifier(
@@ -166,14 +170,8 @@ contract GooglePlatformVerifierTest is Test {
         vm.warp(REAL_EXP - 3600);
     }
 
-    /// The real proof fails once any value the verifier builds an input from changes.
-    function _refusedByTheRealProof(GooglePlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) private {
-        (bool ok,) = address(real).call{gas: 5_000_000}(abi.encodeCall(real.verify, (abi.encode(s))));
-        assertFalse(ok);
-    }
-
     function test_verifiesARealProof() public {
-        (GooglePlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
+        (OidcPlatformVerifierBase real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
         ICeremony.VerifiedClaim memory f = real.verify(abi.encode(s));
         // hashlib.sha256(b"libid.google.user-id100000000000000000001")
         assertEq(f.idNode, 0x5e13b7e56f17994a08b7464e5c5c5758228d6816db0a0af9bbd73f65335fcec8);
@@ -182,31 +180,10 @@ contract GooglePlatformVerifierTest is Test {
         assertEq(f.handleNode, 0xfbda24950a7bc55993b7aacc3acbde636931dbb45f04c1ff6f6909027962885f);
     }
 
-    /// @dev One changed bit in either node is another account.
-    function test_refusesARealProofUnderAnotherNode() public {
-        (GooglePlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
-        s.idNode ^= bytes32(uint256(1));
-        _refusedByTheRealProof(real, s);
-        (, s) = _realProof();
-        s.handleNode ^= bytes32(uint256(1));
-        _refusedByTheRealProof(real, s);
-    }
-
-    /// @dev REQ-COMMON-02A: the signed `nonce` is the digest, so another nonce
-    ///      or transaction fails the proof.
-    function test_refusesARealProofForAnotherDigest() public {
-        (GooglePlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
-        s.authorizationNonce = bytes32(uint256(AUTH_NONCE) ^ 1);
-        _refusedByTheRealProof(real, s);
-        (, s) = _realProof();
-        s.transactionData = abi.encode(address(0xCAFE));
-        _refusedByTheRealProof(real, s);
-    }
-
     /// @dev The digest commits no chain, so the real proof verifies on another
     ///      chain too.
     function test_verifiesARealProofOnAnotherChain() public {
-        (GooglePlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
+        (OidcPlatformVerifierBase real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
         vm.chainId(block.chainid + 1);
         ICeremony.VerifiedClaim memory f = real.verify(abi.encode(s));
         assertEq(f.sessionId, digest);
@@ -215,14 +192,14 @@ contract GooglePlatformVerifierTest is Test {
     /// @dev REQ-PLAT-19A: the proof binds `sha256(aud)`, so another client
     ///      identifier is refused.
     function test_refusesARealProofForAnotherClientIdentifier() public {
-        (GooglePlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
+        (OidcPlatformVerifierBase real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
         s.clientIdentifier = "attacker.apps.googleusercontent.com";
         _refusedByTheRealProof(real, s);
     }
 
     /// @dev An earlier `exp` is still in the future, so only the proof refuses it.
     function test_refusesARealProofForAnotherExpiry() public {
-        (GooglePlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
+        (OidcPlatformVerifierBase real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
         s.time = REAL_EXP - 1;
         _refusedByTheRealProof(real, s);
     }

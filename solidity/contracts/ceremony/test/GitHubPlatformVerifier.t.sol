@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {GitHubTranscripts, XTranscripts} from "./TranscriptEquivalence.t.sol";
+import {GitHubTranscripts} from "./TranscriptEquivalence.t.sol";
 import {HonkStub} from "./HonkStub.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
@@ -537,15 +537,10 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
         _refusedFraming(received, CeremonyAttestation.NoFramedCommitment.selector);
     }
 
-    /// @dev An id anchor escaped inside a revealed string is no anchor: with
-    ///      the real member hidden, nothing frames the id.
-    function test_refusesAnEscapedIdAnchorInARevealedString() public {
-        bytes[2] memory decoys = [bytes('"name":"x\\"id\\":\\"999\\"y",'), bytes('"bio":"\\"id\\":999,",')];
-        for (uint256 i = 0; i < decoys.length; ++i) {
-            AttestationBuilder.Direction memory received = _upToTheId();
-            received.reveal(decoys[i]).commit('"id": 583231\n}', OTHER);
-            _refusedFraming(received, CeremonyAttestation.NoFramedCommitment.selector);
-        }
+    function _refusesTheIdBehind(bytes memory decoy) internal override {
+        AttestationBuilder.Direction memory received = _upToTheId();
+        received.reveal(decoy).commit('"id": 583231\n}', OTHER);
+        _refusedFraming(received, CeremonyAttestation.NoFramedCommitment.selector);
     }
 
     /// @dev The digits revealed, nothing committed: the id is on chain and
@@ -839,9 +834,7 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     /// @dev A captured session passes every transcript check.
     function test_theRealTokenSessionAndIdentityRequestVerify() public {
         _realSessionVerifies(
-            XTranscripts(address(new GitHubTranscripts())),
-            CeremonyProfile.AUTHORITY_GITHUB,
-            CeremonyProfile.AUTHORITY_GITHUB_API
+            new GitHubTranscripts(), CeremonyProfile.AUTHORITY_GITHUB, CeremonyProfile.AUTHORITY_GITHUB_API
         );
     }
 

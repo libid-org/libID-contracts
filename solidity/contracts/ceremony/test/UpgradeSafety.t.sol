@@ -191,71 +191,60 @@ contract UpgradeSafetyTest is Test {
         assertEq(v.owner(), OWNER);
     }
 
-    // ─── Google ─────────────────────────────────────────────────────
+    // ─── Google and Telegram ────────────────────────────────────────
 
     function test_upgrade_GooglePlatformVerifier() public {
-        IHonkVerifier honk = IHonkVerifier(HonkStub.deploy(HonkStub.GOOGLE));
-        TrustingJwtRoots roots = new TrustingJwtRoots(CeremonyProfile.AUTHORITY_GOOGLEAPIS_WWW);
-        GooglePlatformVerifier impl = new GooglePlatformVerifier();
-        vm.expectRevert(Initializable.InvalidInitialization.selector);
-        impl.initialize(OWNER, INotaryService(address(0)), honk, roots);
-        GooglePlatformVerifier v = GooglePlatformVerifier(
-            address(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(GooglePlatformVerifier.initialize, (OWNER, INotaryService(address(0)), honk, roots))
-                )
-            )
+        _upgradeOidcVerifier(
+            address(new GooglePlatformVerifier()),
+            address(new GooglePlatformVerifier()),
+            HonkStub.GOOGLE,
+            CeremonyProfile.AUTHORITY_GOOGLEAPIS_WWW,
+            7200
         );
-        vm.expectRevert(Initializable.InvalidInitialization.selector);
-        v.initialize(OWNER, INotaryService(address(0)), honk, roots);
-
-        GooglePlatformVerifier impl2 = new GooglePlatformVerifier();
-        _expectNotOwner();
-        v.upgradeToAndCall(address(impl2), "");
-        vm.prank(OWNER);
-        v.upgradeToAndCall(address(impl2), "");
-        assertEq(_implOf(address(v)), address(impl2));
-        assertEq(v.jwtRoots(), address(roots));
-        assertEq(v.honkVerifier(), address(honk));
-        assertEq(v.notaryService(), address(0));
-        (,, uint64 c) = v.protocolParameters();
-        assertEq(c, 7200);
-        assertEq(v.owner(), OWNER);
     }
 
-    // ─── Telegram ───────────────────────────────────────────────────
-
     function test_upgrade_TelegramPlatformVerifier() public {
-        IHonkVerifier honk = IHonkVerifier(HonkStub.deploy(HonkStub.TELEGRAM));
-        TrustingJwtRoots roots = new TrustingJwtRoots(CeremonyProfile.AUTHORITY_TELEGRAM_OAUTH);
-        TelegramPlatformVerifier impl = new TelegramPlatformVerifier();
+        _upgradeOidcVerifier(
+            address(new TelegramPlatformVerifier()),
+            address(new TelegramPlatformVerifier()),
+            HonkStub.TELEGRAM,
+            CeremonyProfile.AUTHORITY_TELEGRAM_OAUTH,
+            300
+        );
+    }
+
+    /// The verifier's trust roots and owner survive an upgrade. Both platforms' `initialize` take the
+    /// same arguments, so Google's type names it for either.
+    function _upgradeOidcVerifier(
+        address impl,
+        address impl2,
+        string memory circuit,
+        bytes32 authority,
+        uint64 allowance
+    ) internal {
+        IHonkVerifier honk = IHonkVerifier(HonkStub.deploy(circuit));
+        TrustingJwtRoots roots = new TrustingJwtRoots(authority);
+        INotaryService none = INotaryService(address(0));
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        impl.initialize(OWNER, INotaryService(address(0)), honk, roots);
-        TelegramPlatformVerifier v = TelegramPlatformVerifier(
+        GooglePlatformVerifier(impl).initialize(OWNER, none, honk, roots);
+        GooglePlatformVerifier v = GooglePlatformVerifier(
             address(
-                new ERC1967Proxy(
-                    address(impl),
-                    abi.encodeCall(
-                        TelegramPlatformVerifier.initialize, (OWNER, INotaryService(address(0)), honk, roots)
-                    )
-                )
+                new ERC1967Proxy(impl, abi.encodeCall(GooglePlatformVerifier.initialize, (OWNER, none, honk, roots)))
             )
         );
         vm.expectRevert(Initializable.InvalidInitialization.selector);
-        v.initialize(OWNER, INotaryService(address(0)), honk, roots);
+        v.initialize(OWNER, none, honk, roots);
 
-        TelegramPlatformVerifier impl2 = new TelegramPlatformVerifier();
         _expectNotOwner();
-        v.upgradeToAndCall(address(impl2), "");
+        v.upgradeToAndCall(impl2, "");
         vm.prank(OWNER);
-        v.upgradeToAndCall(address(impl2), "");
-        assertEq(_implOf(address(v)), address(impl2));
+        v.upgradeToAndCall(impl2, "");
+        assertEq(_implOf(address(v)), impl2);
         assertEq(v.jwtRoots(), address(roots));
         assertEq(v.honkVerifier(), address(honk));
         assertEq(v.notaryService(), address(0));
         (,, uint64 c) = v.protocolParameters();
-        assertEq(c, 300);
+        assertEq(c, allowance);
         assertEq(v.owner(), OWNER);
     }
 

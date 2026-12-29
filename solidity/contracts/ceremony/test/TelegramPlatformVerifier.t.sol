@@ -2,7 +2,6 @@
 pragma solidity ^0.8.24;
 
 import {HonkStub} from "./HonkStub.sol";
-import {Test} from "forge-std/Test.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
 import {CeremonyAuthorization} from "../CeremonyAuthorization.sol";
@@ -11,11 +10,12 @@ import {ICeremony} from "../ICeremony.sol";
 import {IPlatformVerifier} from "../IPlatformVerifier.sol";
 import {PlatformVerifierBase} from "../PlatformVerifierBase.sol";
 import {OidcPlatformVerifierBase, TelegramPlatformVerifier} from "../TelegramPlatformVerifier.sol";
+import {RealOidcProofTest} from "./RealOidcProof.t.sol";
 import {TrustingJwtRoots} from "./TrustingJwtRoots.sol";
 import {CeremonyProfile} from "../CeremonyProfile.sol";
 
 /// @notice The `telegram/v1` profile: one oidc-telegram proof, timed by `iat`.
-contract TelegramPlatformVerifierTest is Test {
+contract TelegramPlatformVerifierTest is RealOidcProofTest {
     TelegramPlatformVerifier verifier;
     TrustingJwtRoots roots;
     address honk;
@@ -218,7 +218,11 @@ contract TelegramPlatformVerifierTest is Test {
 
     // ─── The real proof ─────────────────────────────────────────────
 
-    function _realProof() private returns (TelegramPlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) {
+    function _realProof()
+        internal
+        override
+        returns (OidcPlatformVerifierBase real, OidcPlatformVerifierBase.OidcProof memory s)
+    {
         string memory json = vm.readFile(FIXTURE);
         real = _deploy(vm.deployCode(HonkStub.TELEGRAM), address(roots));
         bytes32[] memory pi = vm.parseJsonBytes32Array(json, ".public_inputs");
@@ -234,16 +238,8 @@ contract TelegramPlatformVerifierTest is Test {
         vm.warp(REAL_IAT + 60);
     }
 
-    /// The real proof fails once any value the verifier builds an input from changes.
-    function _refusedByTheRealProof(TelegramPlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s)
-        private
-    {
-        (bool ok,) = address(real).call{gas: 5_000_000}(abi.encodeCall(real.verify, (abi.encode(s))));
-        assertFalse(ok);
-    }
-
     function test_verifiesARealProof() public {
-        (TelegramPlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
+        (OidcPlatformVerifierBase real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
         ICeremony.VerifiedClaim memory c = real.verify(abi.encode(s));
         assertEq(c.idNode, ID_NODE);
         assertEq(c.handleNode, HANDLE_NODE);
@@ -255,38 +251,16 @@ contract TelegramPlatformVerifierTest is Test {
         assertEq(c.ceremonyVersion, 1);
     }
 
-    /// The signed `nonce` is the digest of the domain, nonce and transaction.
-    function test_refusesARealProofForAnotherDigest() public {
-        (TelegramPlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
-        s.authorizationNonce ^= bytes32(uint256(1));
-        _refusedByTheRealProof(real, s);
-        (, s) = _realProof();
-        s.transactionData = abi.encode(address(0xCAFE));
-        _refusedByTheRealProof(real, s);
-        (, s) = _realProof();
-        s.operationDomain = keccak256("libid.other");
-        _refusedByTheRealProof(real, s);
-    }
-
-    function test_refusesARealProofUnderAnotherNode() public {
-        (TelegramPlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
-        s.idNode ^= bytes32(uint256(1));
-        _refusedByTheRealProof(real, s);
-        (, s) = _realProof();
-        s.handleNode ^= bytes32(uint256(1));
-        _refusedByTheRealProof(real, s);
-    }
-
     /// The proof binds `sha256(aud)`, so another bot is refused.
     function test_refusesARealProofForAnotherBot() public {
-        (TelegramPlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
+        (OidcPlatformVerifierBase real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
         s.clientIdentifier = "7000000002";
         _refusedByTheRealProof(real, s);
     }
 
     /// An earlier `iat` is still inside the window, so only the proof refuses it.
     function test_refusesARealProofForAnotherIat() public {
-        (TelegramPlatformVerifier real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
+        (OidcPlatformVerifierBase real, OidcPlatformVerifierBase.OidcProof memory s) = _realProof();
         s.time = REAL_IAT - 1;
         _refusedByTheRealProof(real, s);
     }

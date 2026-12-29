@@ -1,15 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 
-import {CeremonyProfile} from "../../ceremony/CeremonyProfile.sol";
 import {ICeremony} from "../../ceremony/ICeremony.sol";
-import {IProofVerifier} from "../../ceremony/IProofVerifier.sol";
 import {IdentityRegistry} from "../IdentityRegistry.sol";
 import {RecordingReceiver} from "./BindFeeCall.t.sol";
-import {TestNodes} from "./TestNodes.sol";
+import {ForkSuite} from "./ForkSuite.t.sol";
 
 /// @notice Upgrades a deployed registry proxy on a fork to this source, then
 ///         binds through `bind` and `bindWithFeeCall`. A binding written by the
@@ -17,54 +14,26 @@ import {TestNodes} from "./TestNodes.sol";
 /// @dev Runs only with `FORK_RPC_URL` and `FORK_IDENTITY_REGISTRY` set, e.g. a
 ///      testnet's RPC and its `identity_registry`. The deployed Proof Verifier
 ///      stays in place, its `quote` and `verify` mocked, so no proof is needed.
-contract IdentityRegistryUpgradeForkTest is Test {
-    IdentityRegistry registry;
-    IProofVerifier proofVerifier;
+contract IdentityRegistryUpgradeForkTest is ForkSuite {
     address owner;
 
-    bytes32 constant X = CeremonyProfile.PLATFORM_X;
-    uint16 constant V1 = 1;
-    uint256 constant QUOTE = 0.002 ether;
     uint256 constant SERVICE_FEE = 0.01 ether;
 
     address holder = makeAddr("fork holder");
     address host = makeAddr("fork host");
 
     function setUp() public {
-        string memory rpc = vm.envOr("FORK_RPC_URL", string(""));
-        address proxy = vm.envOr("FORK_IDENTITY_REGISTRY", address(0));
-        if (bytes(rpc).length == 0 || proxy == address(0)) {
-            vm.skip(true);
-            return;
-        }
-        vm.createSelectFork(rpc);
-        registry = IdentityRegistry(proxy);
-        proofVerifier = registry.proofVerifier();
+        address proxy = _forkedProxy("FORK_IDENTITY_REGISTRY");
+        if (proxy == address(0)) return;
+        _useRegistry(IdentityRegistry(proxy));
         owner = registry.owner();
-        vm.mockCall(address(proofVerifier), abi.encodeCall(IProofVerifier.quote, (X, V1)), abi.encode(QUOTE));
         vm.deal(holder, 1 ether);
     }
 
     /// The claim the mocked Proof Verifier returns for the payload `n`: the
     /// holder's id `n` with handle `forkholder<n>`, observed now.
     function _claim(uint256 n) private returns (bytes memory payload, ICeremony.VerifiedClaim memory claimed) {
-        payload = abi.encode("fork payload", n);
-        claimed = ICeremony.VerifiedClaim({
-            sessionId: keccak256(abi.encode("fork session", n, block.number)),
-            operationDomain: registry.OPERATION_DOMAIN(),
-            transactionData: abi.encode(holder),
-            ceremonyVersion: 1,
-            clientIdentifier: "fork",
-            idNode: TestNodes.idNode(X, vm.toString(9_000_000_000 + n)),
-            handleNode: TestNodes.handleNode(X, _handle(n)),
-            metadataObservedAt: uint64(block.timestamp)
-        });
-        vm.mockCall(
-            address(proofVerifier), abi.encodeCall(IProofVerifier.verify, (X, V1, payload)), abi.encode(claimed)
-        );
-        vm.mockCall(
-            address(proofVerifier), abi.encodeCall(IProofVerifier.quoteFor, (X, V1, payload)), abi.encode(QUOTE)
-        );
+        return _claimed(n, holder, 9_000_000_000 + n, _handle(n));
     }
 
     function _handle(uint256 n) private pure returns (string memory) {
