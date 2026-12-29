@@ -4,6 +4,7 @@ pragma solidity ^0.8.24;
 import {AttestationBuilder} from "./AttestationBuilder.sol";
 import {HonkStub} from "./HonkStub.sol";
 import {TlsNotarySuite} from "./TlsNotarySuite.t.sol";
+import {XTranscripts} from "./TranscriptEquivalence.t.sol";
 import {IHonkVerifierErrors} from "../../circuits/IHonkVerifierErrors.sol";
 import {CeremonyAttestation} from "../CeremonyAttestation.sol";
 import {ICeremony} from "../ICeremony.sol";
@@ -101,6 +102,20 @@ abstract contract RealTlsNotaryProofTest is TlsNotarySuite {
     function _capturedAuthorization() internal view returns (bytes32 sessionDigest, bytes32 nonce) {
         string memory json = _capturedSession();
         return (vm.parseJsonBytes32(json, ".authorization_digest"), vm.parseJsonBytes32(json, ".authorization_nonce"));
+    }
+
+    /// The captured session passes every transcript check of `live`, whose two records
+    /// name these authorities.
+    function _realSessionVerifies(XTranscripts live, bytes32 tokenAuthority, bytes32 identityAuthority) internal {
+        (CeremonyAttestation.AttestedData memory token, CeremonyAttestation.AttestedData memory identity) = _captured();
+        assertEq(token.authorityId, tokenAuthority);
+        assertEq(identity.authorityId, identityAuthority);
+
+        (bytes32 sessionDigest, bytes32 nonce) = _capturedAuthorization();
+        (bytes memory client, bytes32 commitment) = live.tokenTranscript(token, sessionDigest, nonce);
+        assertEq(string(client), _capturedClientIdentifier());
+        assertTrue(commitment != bytes32(0));
+        assertEq(live.identityRequest(identity), identity.sent.commitments[0].commitment);
     }
 
     /// @dev The whole captured record: its response reveals the anchors and

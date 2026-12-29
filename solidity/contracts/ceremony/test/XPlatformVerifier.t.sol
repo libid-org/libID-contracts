@@ -548,16 +548,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
 
     /// @dev A captured session passes every transcript check.
     function test_theRealTokenSessionAndIdentityRequestVerify() public {
-        (CeremonyAttestation.AttestedData memory token, CeremonyAttestation.AttestedData memory identity) = _captured();
-        assertEq(token.authorityId, CeremonyProfile.AUTHORITY_X_API);
-        assertEq(identity.authorityId, CeremonyProfile.AUTHORITY_X_API);
-
-        XTranscripts transcripts = new XTranscripts();
-        (bytes32 sessionDigest, bytes32 nonce) = _capturedAuthorization();
-        (bytes memory client, bytes32 commitment) = transcripts.tokenTranscript(token, sessionDigest, nonce);
-        assertEq(string(client), _capturedClientIdentifier());
-        assertTrue(commitment != bytes32(0));
-        assertEq(transcripts.identityRequest(identity), identity.sent.commitments[0].commitment);
+        _realSessionVerifies(new XTranscripts(), CeremonyProfile.AUTHORITY_X_API, CeremonyProfile.AUTHORITY_X_API);
     }
 
     // ─── The identity request ───────────────────────────────────────

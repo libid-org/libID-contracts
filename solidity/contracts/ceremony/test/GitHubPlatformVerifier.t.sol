@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {GitHubTranscripts} from "./TranscriptEquivalence.t.sol";
+import {GitHubTranscripts, XTranscripts} from "./TranscriptEquivalence.t.sol";
 import {HonkStub} from "./HonkStub.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
@@ -838,16 +838,11 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
 
     /// @dev A captured session passes every transcript check.
     function test_theRealTokenSessionAndIdentityRequestVerify() public {
-        (CeremonyAttestation.AttestedData memory token, CeremonyAttestation.AttestedData memory identity) = _captured();
-        assertEq(token.authorityId, CeremonyProfile.AUTHORITY_GITHUB);
-        assertEq(identity.authorityId, CeremonyProfile.AUTHORITY_GITHUB_API);
-
-        GitHubTranscripts transcripts = new GitHubTranscripts();
-        (bytes32 sessionDigest, bytes32 nonce) = _capturedAuthorization();
-        (bytes memory client, bytes32 commitment) = transcripts.tokenTranscript(token, sessionDigest, nonce);
-        assertEq(string(client), _capturedClientIdentifier());
-        assertTrue(commitment != bytes32(0));
-        assertEq(transcripts.identityRequest(identity), identity.sent.commitments[0].commitment);
+        _realSessionVerifies(
+            XTranscripts(address(new GitHubTranscripts())),
+            CeremonyProfile.AUTHORITY_GITHUB,
+            CeremonyProfile.AUTHORITY_GITHUB_API
+        );
     }
 
     /// @dev The wrong authority is still refused before any field is read.
