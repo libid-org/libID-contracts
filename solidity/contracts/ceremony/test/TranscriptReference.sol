@@ -2,26 +2,15 @@
 pragma solidity ^0.8.24;
 
 import {CeremonyAttestation} from "../CeremonyAttestation.sol";
+import {CeremonyFields} from "../CeremonyFields.sol";
 import {CeremonyProfile} from "../CeremonyProfile.sol";
+import {TlsNotaryVerifierBase} from "../TlsNotaryVerifierBase.sol";
+import {XPlatformVerifier} from "../XPlatformVerifier.sol";
+import {AttestationBuilder} from "./AttestationBuilder.sol";
 
 /// @notice `CeremonyAttestation`'s transcript checks in plain byte loops, for
-///         `TranscriptEquivalence.t.sol`. Errors match the originals.
+///         `TranscriptEquivalence.t.sol`. It reverts with the originals' errors.
 library RefCeremonyAttestation {
-    error CoverageGap(uint32 from, uint32 to);
-    error SpansOverlap(uint32 at);
-    error NotOneCommitment(uint256 count);
-    error ObsoleteLineFold(uint256 at);
-    error BareLineFeed(uint256 at);
-    error BareCarriageReturn(uint256 at);
-    error NotOneAuthorizationHeader(uint256 count);
-    error BadBearerFraming();
-    error NoFramedCommitment();
-    error AmbiguousFraming();
-    error NotOneRequest(uint256 heads);
-    error BytesAfterRequest(uint256 count);
-    error NotOkResponse();
-    error NoResponseBoundary();
-
     bytes internal constant BEARER_PREFIX = "\r\nauthorization: Bearer ";
     bytes internal constant BEARER_SUFFIX = "\r\n";
     bytes internal constant AUTHORIZATION_NEEDLE = "\r\nauthorization:";
@@ -48,10 +37,10 @@ library RefCeremonyAttestation {
     ///      row reading `\r\n\r\n`. Returns the offset right after them.
     function requireOkBody(CeremonyAttestation.DirectionBlock memory block_) internal pure returns (uint256) {
         ByteMap memory m = _map(block_);
-        if (m.kind.length < OK_STATUS.length) revert NotOkResponse();
+        if (m.kind.length < OK_STATUS.length) revert CeremonyAttestation.NotOkResponse();
         for (uint256 p = 0; p < OK_STATUS.length; ++p) {
             if (m.kind[p] != REVEALED || m.owner[p] != m.owner[0] || m.text[p] != OK_STATUS[p]) {
-                revert NotOkResponse();
+                revert CeremonyAttestation.NotOkResponse();
             }
         }
         for (uint256 p = 0; p + 4 <= m.kind.length; ++p) {
@@ -61,7 +50,7 @@ library RefCeremonyAttestation {
             }
             if (boundary) return p + 4;
         }
-        revert NoResponseBoundary();
+        revert CeremonyAttestation.NoResponseBoundary();
     }
 
     function requireFramedCommitment(
@@ -91,7 +80,7 @@ library RefCeremonyAttestation {
         uint256 body = requireOkBody(block_);
         ByteMap memory m = _map(block_);
         if (_countIn(RefCeremonyFields.normalizeJsonBytes(_revealedText(m, body)), prefix) > 1) {
-            revert AmbiguousFraming();
+            revert CeremonyAttestation.AmbiguousFraming();
         }
 
         uint256 framedCount;
@@ -105,8 +94,8 @@ library RefCeremonyAttestation {
                 if (framedCount == 1) which = ci;
             }
         }
-        if (framedCount == 0) revert NoFramedCommitment();
-        if (framedCount > 1) revert AmbiguousFraming();
+        if (framedCount == 0) revert CeremonyAttestation.NoFramedCommitment();
+        if (framedCount > 1) revert CeremonyAttestation.AmbiguousFraming();
         return block_.commitments[which];
     }
 
@@ -240,7 +229,7 @@ library RefCeremonyAttestation {
         pure
         returns (CeremonyAttestation.RangeCommitment memory commitment)
     {
-        if (block_.commitments.length != 1) revert NotOneCommitment(block_.commitments.length);
+        if (block_.commitments.length != 1) revert CeremonyAttestation.NotOneCommitment(block_.commitments.length);
         commitment = block_.commitments[0];
 
         requireExactCoverage(block_, length);
@@ -250,13 +239,13 @@ library RefCeremonyAttestation {
         _requireOneBodilessRequest(block_, revealed, length);
 
         uint256 headers = _occurrences(normalizeHeaderBytes(revealed), AUTHORIZATION_NEEDLE);
-        if (headers != 1) revert NotOneAuthorizationHeader(headers);
+        if (headers != 1) revert CeremonyAttestation.NotOneAuthorizationHeader(headers);
 
-        if (commitment.start < BEARER_PREFIX.length) revert BadBearerFraming();
+        if (commitment.start < BEARER_PREFIX.length) revert CeremonyAttestation.BadBearerFraming();
         bytes memory before_ = _revealedSlice(block_, commitment.start - uint32(BEARER_PREFIX.length), commitment.start);
         bytes memory after_ = _revealedSlice(block_, commitment.end, commitment.end + uint32(BEARER_SUFFIX.length));
         if (keccak256(before_) != keccak256(BEARER_PREFIX) || keccak256(after_) != keccak256(BEARER_SUFFIX)) {
-            revert BadBearerFraming();
+            revert CeremonyAttestation.BadBearerFraming();
         }
     }
 
@@ -275,41 +264,46 @@ library RefCeremonyAttestation {
                 at = i;
             }
         }
-        if (heads != 1) revert NotOneRequest(heads);
-        if (at + 4 != revealed.length) revert BytesAfterRequest(revealed.length - at - 4);
+        if (heads != 1) revert CeremonyAttestation.NotOneRequest(heads);
+        if (at + 4 != revealed.length) revert CeremonyAttestation.BytesAfterRequest(revealed.length - at - 4);
         uint32 end = block_.revealed[block_.revealed.length - 1].end;
-        if (end != length) revert BytesAfterRequest(length - end);
+        if (end != length) revert CeremonyAttestation.BytesAfterRequest(length - end);
     }
 
     function requireCrlfLineEndings(bytes memory revealed) internal pure {
         for (uint256 i = 0; i + 2 < revealed.length; ++i) {
             if (revealed[i] == 0x0d && revealed[i + 1] == 0x0a && (revealed[i + 2] == 0x20 || revealed[i + 2] == 0x09))
             {
-                revert ObsoleteLineFold(i);
+                revert CeremonyAttestation.ObsoleteLineFold(i);
             }
         }
         for (uint256 i = 0; i < revealed.length; ++i) {
             if (revealed[i] == 0x0a && (i == 0 || revealed[i - 1] != 0x0d)) {
-                revert BareLineFeed(i);
+                revert CeremonyAttestation.BareLineFeed(i);
             }
             if (revealed[i] == 0x0d && (i + 1 == revealed.length || revealed[i + 1] != 0x0a)) {
-                revert BareCarriageReturn(i);
+                revert CeremonyAttestation.BareCarriageReturn(i);
             }
         }
     }
 
+    /// @dev Reads the source once for the length and once for the bytes.
     function normalizeHeaderBytes(bytes memory raw) internal pure returns (bytes memory out) {
-        out = new bytes(raw.length);
-        uint256 n;
+        uint256 blanks;
         for (uint256 i = 0; i < raw.length; ++i) {
-            bytes1 c = raw[i];
-            if (c == 0x20 || c == 0x09) continue;
-            if (c >= 0x41 && c <= 0x5a) c = bytes1(uint8(c) + 0x20);
-            out[n++] = c;
+            if (_isBlank(raw[i])) ++blanks;
         }
-        assembly ("memory-safe") {
-            mstore(out, n)
+        out = new bytes(raw.length - blanks);
+        uint256 from;
+        for (uint256 to = 0; to < out.length; ++to) {
+            while (_isBlank(raw[from])) ++from;
+            bytes1 c = raw[from++];
+            out[to] = c >= "A" && c <= "Z" ? c | 0x20 : c;
         }
+    }
+
+    function _isBlank(bytes1 c) private pure returns (bool) {
+        return c == " " || c == "\t";
     }
 
     function concatRevealed(CeremonyAttestation.DirectionBlock memory block_) internal pure returns (bytes memory out) {
@@ -327,6 +321,7 @@ library RefCeremonyAttestation {
         }
     }
 
+    /// @dev Each byte from the revealed range that holds it; empty if one is in none.
     function _revealedSlice(CeremonyAttestation.DirectionBlock memory block_, uint32 from, uint32 to)
         private
         pure
@@ -334,72 +329,40 @@ library RefCeremonyAttestation {
     {
         if (to <= from) return "";
         out = new bytes(to - from);
-        uint256 n;
-        uint32 at = from;
-        while (at < to) {
-            bool found;
-            for (uint256 i = 0; i < block_.revealed.length; ++i) {
-                CeremonyAttestation.RevealedRange memory r = block_.revealed[i];
-                if (r.start <= at && at < r.end) {
-                    uint256 offset = at - r.start;
-                    uint256 take = r.value.length - offset;
-                    if (take > to - at) take = to - at;
-                    for (uint256 j = 0; j < take; ++j) {
-                        out[n++] = r.value[offset + j];
-                    }
-                    // Casting to uint32 is safe: `take` is at most `to - at`, both uint32.
-                    // forge-lint: disable-next-line(unsafe-typecast)
-                    at += uint32(take);
-                    found = true;
-                    break;
-                }
+        for (uint256 n = 0; n < out.length; ++n) {
+            uint256 at = from + n;
+            uint256 i;
+            while (i < block_.revealed.length && (at < block_.revealed[i].start || block_.revealed[i].end <= at)) {
+                ++i;
             }
-            if (!found) return "";
+            if (i == block_.revealed.length) return "";
+            out[n] = block_.revealed[i].value[at - block_.revealed[i].start];
         }
     }
 
+    /// @dev The nearer of the two next starts has to be where the last span ended.
     function requireExactCoverage(CeremonyAttestation.DirectionBlock memory block_, uint32 length) internal pure {
-        uint256 r = 0;
-        uint256 c = 0;
-        uint32 at = 0;
-
-        while (r < block_.revealed.length || c < block_.commitments.length) {
-            bool takeRevealed;
-            if (r < block_.revealed.length && c < block_.commitments.length) {
-                takeRevealed = block_.revealed[r].start <= block_.commitments[c].start;
-            } else {
-                takeRevealed = r < block_.revealed.length;
-            }
-
-            uint32 start;
-            uint32 end;
-            if (takeRevealed) {
-                start = block_.revealed[r].start;
-                end = block_.revealed[r].end;
-                ++r;
-            } else {
-                start = block_.commitments[c].start;
-                end = block_.commitments[c].end;
-                ++c;
-            }
-
-            if (start < at) revert SpansOverlap(start);
-            if (start != at) revert CoverageGap(at, start);
-            at = end;
+        uint256 none = type(uint256).max;
+        uint256 r;
+        uint256 c;
+        uint32 at;
+        while (r + c < block_.revealed.length + block_.commitments.length) {
+            uint256 revealed = r < block_.revealed.length ? block_.revealed[r].start : none;
+            uint256 committed = c < block_.commitments.length ? block_.commitments[c].start : none;
+            // Casting to uint32 is safe: one of the two is there, and each start is a uint32.
+            // forge-lint: disable-next-line(unsafe-typecast)
+            uint32 next = uint32(revealed < committed ? revealed : committed);
+            if (next < at) revert CeremonyAttestation.SpansOverlap(next);
+            if (next > at) revert CeremonyAttestation.CoverageGap(at, next);
+            at = revealed == at ? block_.revealed[r++].end : block_.commitments[c++].end;
         }
-
-        if (at != length) revert CoverageGap(at, length);
+        if (at != length) revert CeremonyAttestation.CoverageGap(at, length);
     }
 }
 
 /// @notice The JSON normalization and form checks of `CeremonyFields`,
 ///         modelled byte by byte.
 library RefCeremonyFields {
-    error AmbiguousField(string name);
-    error FieldNotFound(string name);
-    error MalformedForm(uint256 at);
-    error EmptyFormValue(string name);
-
     /// @dev Streaming: drops a whitespace run next to a structural byte.
     function normalizeJsonBytes(bytes memory data) internal pure returns (bytes memory out) {
         out = new bytes(data.length);
@@ -448,10 +411,10 @@ library RefCeremonyFields {
         for (uint256 i = 0; i + needle.length <= data.length; ++i) {
             if (i != 0 && data[i - 1] != "&") continue;
             if (!_matchesAt(data, needle, i)) continue;
-            if (found != type(uint256).max) revert AmbiguousField(name);
+            if (found != type(uint256).max) revert CeremonyFields.AmbiguousField(name);
             found = i;
         }
-        if (found == type(uint256).max) revert FieldNotFound(name);
+        if (found == type(uint256).max) revert CeremonyFields.FieldNotFound(name);
 
         uint256 at = found + needle.length;
         uint256 end = at;
@@ -476,23 +439,25 @@ library RefCeremonyFields {
 
             uint256 start = at;
             for (uint256 i = from; i < to; ++i) {
-                if (at >= body.length || body[at] != names[i]) revert MalformedForm(start);
+                if (at >= body.length || body[at] != names[i]) revert CeremonyFields.MalformedForm(start);
                 ++at;
             }
-            if (at >= body.length || body[at] != "=") revert MalformedForm(start);
+            if (at >= body.length || body[at] != "=") revert CeremonyFields.MalformedForm(start);
             ++at;
 
             uint256 valueStart = at;
             while (at < body.length && body[at] != "&") {
                 at = _formValueToken(body, at);
             }
-            if (at == valueStart) revert EmptyFormValue(string(_slice(names, from, to)));
+            if (at == valueStart) {
+                revert CeremonyFields.EmptyFormValue(string(AttestationBuilder.slice(names, from, to)));
+            }
 
             if (to == names.length) {
-                if (at != body.length) revert MalformedForm(at);
+                if (at != body.length) revert CeremonyFields.MalformedForm(at);
                 return;
             }
-            if (at >= body.length) revert MalformedForm(at);
+            if (at >= body.length) revert CeremonyFields.MalformedForm(at);
             ++at;
             from = to + 1;
         }
@@ -501,13 +466,13 @@ library RefCeremonyFields {
     function _formValueToken(bytes memory body, uint256 at) private pure returns (uint256) {
         bytes1 c = body[at];
         if (c == "%") {
-            if (at + 2 >= body.length) revert MalformedForm(at);
+            if (at + 2 >= body.length) revert CeremonyFields.MalformedForm(at);
             (bool ok, bytes1 decoded) = _hexByte(body[at + 1], body[at + 2]);
-            if (!ok || decoded == 0x20 || _isSerializerSafe(decoded)) revert MalformedForm(at);
+            if (!ok || decoded == 0x20 || _isSerializerSafe(decoded)) revert CeremonyFields.MalformedForm(at);
             return at + 3;
         }
         if (c == "+" || _isSerializerSafe(c)) return at + 1;
-        revert MalformedForm(at);
+        revert CeremonyFields.MalformedForm(at);
     }
 
     function _hexByte(bytes1 hi, bytes1 lo) private pure returns (bool ok, bytes1 value) {
@@ -522,13 +487,6 @@ library RefCeremonyFields {
         if (c >= "0" && c <= "9") return (true, b - 0x30);
         if (c >= "A" && c <= "F") return (true, b - 0x41 + 10);
         return (false, 0);
-    }
-
-    function _slice(bytes memory data, uint256 from, uint256 to) private pure returns (bytes memory out) {
-        out = new bytes(to - from);
-        for (uint256 i = 0; i < out.length; ++i) {
-            out[i] = data[from + i];
-        }
     }
 
     function isSerializerSafe(bytes memory value) internal pure returns (bool) {
@@ -555,18 +513,6 @@ library RefCeremonyFields {
 /// @notice The transcript checks `TlsNotaryVerifierBase` runs on each session,
 ///         in the same order; `Profile` carries a verifier's hook constants.
 library RefTranscript {
-    error WrongRequestLine();
-    error CodeVerifierMismatch();
-    error ClientIdentifierNotSerializerSafe(bytes found);
-    error RequestLineNotAtOrigin(uint32 start);
-    error WrongTokenRequestLayout(uint256 revealedRanges, uint256 commitments);
-    error NoHeadBoundary(uint256 occurrences);
-    error WrongTokenRequestHead();
-    error WrongIdentityRequestHead();
-    error ForbiddenRequestHeader(bytes name);
-    error WrongDeclaredBodyLength(uint256 declared, uint256 signed);
-    error WrongGrantType(bytes found);
-
     bytes private constant LENGTH_HEADER = "content-length";
     bytes private constant AUTHORIZATION = "authorization";
     bytes internal constant ACCESS_TOKEN_PREFIX = '"access_token":"';
@@ -622,12 +568,12 @@ library RefTranscript {
     ) internal pure returns (bytes memory clientId, bytes32 tokenCommitment) {
         RefCeremonyAttestation.requireExactCoverage(data.sent, data.sentTranscriptLength);
 
-        if (data.sent.revealed.length == 0) revert RequestLineNotAtOrigin(type(uint32).max);
+        if (data.sent.revealed.length == 0) revert TlsNotaryVerifierBase.RequestLineNotAtOrigin(type(uint32).max);
         if (data.sent.revealed[0].start != 0) {
-            revert RequestLineNotAtOrigin(data.sent.revealed[0].start);
+            revert TlsNotaryVerifierBase.RequestLineNotAtOrigin(data.sent.revealed[0].start);
         }
         if (!_startsWith(data.sent.revealed[0].value, profile.tokenRequestLine)) {
-            revert WrongRequestLine();
+            revert TlsNotaryVerifierBase.WrongRequestLine();
         }
 
         bytes memory body = _tokenBody(data.sent, profile.tokenRequiredHeaders);
@@ -635,15 +581,15 @@ library RefTranscript {
         RefCeremonyFields.requireExactForm(body, profile.tokenFields);
         if (profile.checksGrantType) {
             bytes memory grantType = RefCeremonyFields.formField(body, "grant_type");
-            if (keccak256(grantType) != keccak256(GRANT_TYPE)) revert WrongGrantType(grantType);
+            if (keccak256(grantType) != keccak256(GRANT_TYPE)) revert XPlatformVerifier.WrongGrantType(grantType);
         }
 
         bytes memory revealedVerifier = RefCeremonyFields.formField(body, "code_verifier");
-        if (keccak256(revealedVerifier) != keccak256(expected)) revert CodeVerifierMismatch();
+        if (keccak256(revealedVerifier) != keccak256(expected)) revert TlsNotaryVerifierBase.CodeVerifierMismatch();
 
         clientId = RefCeremonyFields.formField(body, "client_id");
         if (!RefCeremonyFields.isSerializerSafe(clientId)) {
-            revert ClientIdentifierNotSerializerSafe(clientId);
+            revert TlsNotaryVerifierBase.ClientIdentifierNotSerializerSafe(clientId);
         }
 
         RefCeremonyAttestation.requireExactCoverage(data.received, data.recvTranscriptLength);
@@ -671,12 +617,12 @@ library RefTranscript {
         returns (bytes32 bearerCommitment)
     {
         if (data.sent.revealed.length == 0 || data.sent.revealed[0].start != 0) {
-            revert RequestLineNotAtOrigin(data.sent.revealed.length == 0
+            revert TlsNotaryVerifierBase.RequestLineNotAtOrigin(data.sent.revealed.length == 0
                     ? type(uint32).max
                     : data.sent.revealed[0].start);
         }
         if (!_startsWith(data.sent.revealed[0].value, profile.identityRequestLine)) {
-            revert WrongRequestLine();
+            revert TlsNotaryVerifierBase.WrongRequestLine();
         }
 
         CeremonyAttestation.RangeCommitment memory bearer =
@@ -717,12 +663,13 @@ library RefTranscript {
         uint256 from = _lineEnd(head, 0) + 2;
         while (from < head.length) {
             uint256 to = _lineEnd(head, from);
-            (found, lengths, declared) = _tokenHeaderLine(_slice(head, from, to), required, found, lengths, declared);
+            (found, lengths, declared) =
+                _tokenHeaderLine(AttestationBuilder.slice(head, from, to), required, found, lengths, declared);
             from = to + 2;
         }
 
-        if (!lengths) revert WrongTokenRequestHead();
-        if (found != (1 << _countLines(required)) - 1) revert WrongTokenRequestHead();
+        if (!lengths) revert TlsNotaryVerifierBase.WrongTokenRequestHead();
+        if (found != (1 << _countLines(required)) - 1) revert TlsNotaryVerifierBase.WrongTokenRequestHead();
     }
 
     // forge-lint: disable-next-item(incorrect-shift)
@@ -732,19 +679,19 @@ library RefTranscript {
         returns (uint256, bool, uint256)
     {
         (bool isHeader, bytes memory name, bytes memory value) = _field(line);
-        if (!isHeader) revert WrongTokenRequestHead();
+        if (!isHeader) revert TlsNotaryVerifierBase.WrongTokenRequestHead();
 
         if (_indexOfLine(CeremonyProfile.FORBIDDEN_REQUEST_HEADERS, name) != type(uint256).max) {
-            revert ForbiddenRequestHeader(name);
+            revert TlsNotaryVerifierBase.ForbiddenRequestHeader(name);
         }
         if (_equal(name, LENGTH_HEADER)) {
-            if (lengths) revert WrongTokenRequestHead();
+            if (lengths) revert TlsNotaryVerifierBase.WrongTokenRequestHead();
             return (found, true, _decimal(value, 0));
         }
         uint256 i = _indexOfName(required, name);
         if (i == type(uint256).max) return (found, lengths, declared);
-        if (!_equal(value, _valueOf(required, i))) revert WrongTokenRequestHead();
-        if (found & (1 << i) != 0) revert WrongTokenRequestHead();
+        if (!_equal(value, _valueOf(required, i))) revert TlsNotaryVerifierBase.WrongTokenRequestHead();
+        if (found & (1 << i) != 0) revert TlsNotaryVerifierBase.WrongTokenRequestHead();
         return (found | (1 << i), lengths, declared);
     }
 
@@ -764,7 +711,7 @@ library RefTranscript {
             kept[n++] = c;
         }
         if (n == 0) return (false, name, value);
-        name = _slice(kept, 0, n);
+        name = AttestationBuilder.slice(kept, 0, n);
         isHeader = true;
         uint256 start = colon + 1;
         uint256 end = line.length;
@@ -774,14 +721,14 @@ library RefTranscript {
         while (end > start && (line[end - 1] == " " || line[end - 1] == "\t")) {
             --end;
         }
-        value = _slice(line, start, end);
+        value = AttestationBuilder.slice(line, start, end);
     }
 
     function _indexOfName(bytes memory block_, bytes memory name) private pure returns (uint256 index) {
         uint256 from;
         while (from <= block_.length) {
             uint256 to = _lineEnd(block_, from);
-            (, bytes memory lineName,) = _field(_slice(block_, from, to));
+            (, bytes memory lineName,) = _field(AttestationBuilder.slice(block_, from, to));
             if (_equal(lineName, name)) return index;
             ++index;
             from = to + 2;
@@ -794,7 +741,7 @@ library RefTranscript {
         for (uint256 i = 0; i < index; ++i) {
             from = _lineEnd(block_, from) + 2;
         }
-        (,, value) = _field(_slice(block_, from, _lineEnd(block_, from)));
+        (,, value) = _field(AttestationBuilder.slice(block_, from, _lineEnd(block_, from)));
     }
 
     // forge-lint: disable-next-item(incorrect-shift)
@@ -804,24 +751,25 @@ library RefTranscript {
         while (from < revealed.length) {
             uint256 to = _lineEnd(revealed, from);
             if (to > from) {
-                (bool isHeader, bytes memory name, bytes memory value) = _field(_slice(revealed, from, to));
+                (bool isHeader, bytes memory name, bytes memory value) =
+                    _field(AttestationBuilder.slice(revealed, from, to));
                 if (
                     isHeader && !_equal(name, AUTHORIZATION)
                         && _indexOfLine(CeremonyProfile.FORBIDDEN_REQUEST_HEADERS, name) != type(uint256).max
                 ) {
-                    revert ForbiddenRequestHeader(name);
+                    revert TlsNotaryVerifierBase.ForbiddenRequestHeader(name);
                 }
                 uint256 i = isHeader ? _indexOfName(required, name) : type(uint256).max;
                 if (i != type(uint256).max) {
                     if (!_equal(value, _valueOf(required, i)) || found & (1 << i) != 0) {
-                        revert WrongIdentityRequestHead();
+                        revert TlsNotaryVerifierBase.WrongIdentityRequestHead();
                     }
                     found |= 1 << i;
                 }
             }
             from = to + 2;
         }
-        if (found != (1 << _countLines(required)) - 1) revert WrongIdentityRequestHead();
+        if (found != (1 << _countLines(required)) - 1) revert TlsNotaryVerifierBase.WrongIdentityRequestHead();
     }
 
     function _lineEnd(bytes memory data, uint256 from) private pure returns (uint256) {
@@ -847,7 +795,7 @@ library RefTranscript {
                 ++to;
             }
             if (to + 1 >= block_.length) to = block_.length;
-            if (_equal(_slice(block_, from, to), line)) return index;
+            if (_equal(AttestationBuilder.slice(block_, from, to), line)) return index;
             ++index;
             from = to + 2;
         }
@@ -856,18 +804,11 @@ library RefTranscript {
 
     function _decimal(bytes memory line, uint256 from) private pure returns (uint256 value) {
         uint256 width = line.length - from;
-        if (width == 0 || width > 10) revert WrongTokenRequestHead();
-        if (width > 1 && line[from] == "0") revert WrongTokenRequestHead();
+        if (width == 0 || width > 10) revert TlsNotaryVerifierBase.WrongTokenRequestHead();
+        if (width > 1 && line[from] == "0") revert TlsNotaryVerifierBase.WrongTokenRequestHead();
         for (uint256 i = from; i < line.length; ++i) {
-            if (line[i] < "0" || line[i] > "9") revert WrongTokenRequestHead();
+            if (line[i] < "0" || line[i] > "9") revert TlsNotaryVerifierBase.WrongTokenRequestHead();
             value = value * 10 + (uint8(line[i]) - 0x30);
-        }
-    }
-
-    function _slice(bytes memory data, uint256 from, uint256 to) private pure returns (bytes memory out) {
-        out = new bytes(to - from);
-        for (uint256 i = 0; i < out.length; ++i) {
-            out[i] = data[from + i];
         }
     }
 
@@ -881,7 +822,7 @@ library RefTranscript {
         returns (bytes memory body)
     {
         if (block_.revealed.length != 1 || block_.commitments.length != 0) {
-            revert WrongTokenRequestLayout(block_.revealed.length, block_.commitments.length);
+            revert TlsNotaryVerifierBase.WrongTokenRequestLayout(block_.revealed.length, block_.commitments.length);
         }
         bytes memory whole = block_.revealed[0].value;
 
@@ -893,12 +834,14 @@ library RefTranscript {
                 if (at == type(uint256).max) at = i;
             }
         }
-        if (seen != 1) revert NoHeadBoundary(seen);
+        if (seen != 1) revert TlsNotaryVerifierBase.NoHeadBoundary(seen);
 
-        uint256 declared = _checkTokenHead(_slice(whole, 0, at), required);
+        uint256 declared = _checkTokenHead(AttestationBuilder.slice(whole, 0, at), required);
 
         at += 4;
-        if (declared != whole.length - at) revert WrongDeclaredBodyLength(declared, whole.length - at);
+        if (declared != whole.length - at) {
+            revert TlsNotaryVerifierBase.WrongDeclaredBodyLength(declared, whole.length - at);
+        }
 
         body = new bytes(whole.length - at);
         for (uint256 i = 0; i < body.length; ++i) {
