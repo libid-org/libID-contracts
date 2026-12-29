@@ -113,9 +113,18 @@ contract CeremonyAuthorizationTest is Test {
     /// @dev REQ-COMMON-01 says reject a value that does not fit its field. The
     ///      Rust and TypeScript builders both refuse this, and a silent
     ///      truncation here would encode a length the data does not have.
-    function test_refusesTransactionDataThatOverrunsTheLengthField() public pure {
-        // Reachable only in principle -- 4 GiB of calldata -- but the three
-        // implementations must agree on the boundary they claim to enforce.
-        assertEq(type(uint32).max, 4_294_967_295);
+    function test_refusesTransactionDataThatOverrunsTheLengthField() public {
+        uint256 length = uint256(type(uint32).max) + 1;
+        vm.expectRevert(abi.encodeWithSelector(CeremonyAuthorization.TransactionDataTooLong.selector, length));
+        this.preimageOfLength(length);
+    }
+
+    /// The preimage of transaction data that claims `length` bytes in memory.
+    function preimageOfLength(uint256 length) external pure returns (bytes memory) {
+        bytes memory transactionData = new bytes(0);
+        assembly {
+            mstore(transactionData, length)
+        }
+        return CeremonyAuthorization.preimage(OPERATION_DOMAIN, 1, NONCE, transactionData);
     }
 }

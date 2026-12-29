@@ -2,6 +2,8 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
+
+import {AttestationBuilder} from "./AttestationBuilder.sol";
 import {CeremonyProfile} from "../CeremonyProfile.sol";
 
 /// @notice Pins the profile tags to fixed bytes.
@@ -63,20 +65,13 @@ contract CeremonyProfileTest is Test {
             while (block_[end - 1] == " " || block_[end - 1] == "\t") {
                 --end;
             }
-            assertEq(keccak256(_slice(block_, from, colon)), names[line], "name");
-            assertEq(keccak256(_slice(block_, start, end)), values[line], "value");
+            assertEq(keccak256(AttestationBuilder.slice(block_, from, colon)), names[line], "name");
+            assertEq(keccak256(AttestationBuilder.slice(block_, start, end)), values[line], "value");
             ++line;
             from = i + 2;
             ++i;
         }
         assertEq(line, names.length, "line count");
-    }
-
-    function _slice(bytes memory data, uint256 from, uint256 to) private pure returns (bytes memory out) {
-        out = new bytes(to - from);
-        for (uint256 i = from; i < to; ++i) {
-            out[i - from] = data[i];
-        }
     }
 
     function test_attestationCountsFollowTheProfiles() public pure {

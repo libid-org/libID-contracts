@@ -38,7 +38,12 @@ contract TelegramJwtRootsTest is JwtRootsTestBase {
         view
         returns (bytes memory)
     {
-        return AttestationBuilder.encode(authority, _now(), _whole(abi.encodePacked(line, host)), _whole(response));
+        return AttestationBuilder.encode(
+            authority,
+            _now(),
+            AttestationBuilder.whole(abi.encodePacked(line, host)),
+            AttestationBuilder.whole(response)
+        );
     }
 
     function _rotateAt(JwtRootsBase target, bytes memory attested) private {

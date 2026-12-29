@@ -11,9 +11,6 @@ import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.s
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 import {CeremonyProfile} from "../../ceremony/CeremonyProfile.sol";
-import {CeremonyProofVerifier} from "../../ceremony/CeremonyProofVerifier.sol";
-import {IPlatformVerifier} from "../../ceremony/IPlatformVerifier.sol";
-import {IProofVerifier} from "../../ceremony/IProofVerifier.sol";
 import {HandleEscrow, NATIVE_TOKEN} from "../../escrow/HandleEscrow.sol";
 import {IdentityRegistry} from "../../identity/IdentityRegistry.sol";
 import {IIdentityRegistry} from "../../identity/IIdentityRegistry.sol";
@@ -27,12 +24,11 @@ import {
     ReenteringHolder,
     RefusingHolder
 } from "./ReferralSplitter.t.sol";
+import {RegistrySuite} from "../../identity/test/RegistrySuite.t.sol";
 
 /// @notice The upgradeable splitter behind the registry's `bindWithFeeCall`, over a
 ///         real registry, Proof Verifier and escrow, and a stubbed Platform Verifier.
-contract ReferralSplitterV2Test is Test {
-    IdentityRegistry registry;
-    CeremonyProofVerifier proofVerifier;
+contract ReferralSplitterV2Test is RegistrySuite {
     StubPlatformVerifier verifier;
     HandleEscrow escrow;
     ReferralSplitterV2 splitter;
@@ -55,19 +51,9 @@ contract ReferralSplitterV2Test is Test {
 
     function setUp() public {
         vm.warp(1_770_000_100);
-        IdentityRegistry impl = new IdentityRegistry();
-        registry = IdentityRegistry(
-            address(new ERC1967Proxy(address(impl), abi.encodeCall(IdentityRegistry.initialize, (OWNER))))
-        );
-        CeremonyProofVerifier pvImpl = new CeremonyProofVerifier();
-        proofVerifier = CeremonyProofVerifier(
-            address(new ERC1967Proxy(address(pvImpl), abi.encodeCall(CeremonyProofVerifier.initialize, (OWNER))))
-        );
+        _deployRegistry(OWNER);
         verifier = new StubPlatformVerifier(X, QUOTE);
-        vm.startPrank(OWNER);
-        registry.setProofVerifier(IProofVerifier(address(proofVerifier)));
-        proofVerifier.setVerifier(X, 1, IPlatformVerifier(address(verifier)));
-        vm.stopPrank();
+        _enable(OWNER, X, address(verifier));
 
         HandleEscrow escrowImpl = new HandleEscrow();
         escrow = HandleEscrow(

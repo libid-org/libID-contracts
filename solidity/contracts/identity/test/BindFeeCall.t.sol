@@ -2,25 +2,21 @@
 pragma solidity ^0.8.24;
 
 import {Test, Vm} from "forge-std/Test.sol";
-import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 import {CeremonyAuthorization} from "../../ceremony/CeremonyAuthorization.sol";
 import {CeremonyProfile} from "../../ceremony/CeremonyProfile.sol";
-import {CeremonyProofVerifier} from "../../ceremony/CeremonyProofVerifier.sol";
 import {IPlatformVerifier} from "../../ceremony/IPlatformVerifier.sol";
-import {IProofVerifier} from "../../ceremony/IProofVerifier.sol";
 import {IHandleReveal} from "../../handles/IHandleReveal.sol";
 import {IBindFeeReceiver} from "../IBindFeeReceiver.sol";
 import {IdentityRegistry} from "../IdentityRegistry.sol";
 import {StubPlatformVerifier} from "./StubPlatformVerifier.sol";
 import {TestNodes} from "./TestNodes.sol";
+import {RegistrySuite} from "./RegistrySuite.t.sol";
 
 /// @notice `bindWithFeeCall`: a bind whose service fee goes to a contract's
 ///         `onBindFee`, over a real Proof Verifier and a stubbed Platform Verifier.
-contract BindFeeCallTest is Test {
-    IdentityRegistry registry;
-    CeremonyProofVerifier proofVerifier;
+contract BindFeeCallTest is RegistrySuite {
     StubPlatformVerifier verifier;
 
     address constant OWNER = address(0xA11CE);
@@ -36,19 +32,9 @@ contract BindFeeCallTest is Test {
 
     function setUp() public {
         vm.warp(1_770_000_100);
-        IdentityRegistry impl = new IdentityRegistry();
-        registry = IdentityRegistry(
-            address(new ERC1967Proxy(address(impl), abi.encodeCall(IdentityRegistry.initialize, (OWNER))))
-        );
-        CeremonyProofVerifier pvImpl = new CeremonyProofVerifier();
-        proofVerifier = CeremonyProofVerifier(
-            address(new ERC1967Proxy(address(pvImpl), abi.encodeCall(CeremonyProofVerifier.initialize, (OWNER))))
-        );
+        _deployRegistry(OWNER);
         verifier = new StubPlatformVerifier(PLATFORM, QUOTE);
-        vm.startPrank(OWNER);
-        registry.setProofVerifier(IProofVerifier(address(proofVerifier)));
-        proofVerifier.setVerifier(PLATFORM, 1, IPlatformVerifier(address(verifier)));
-        vm.stopPrank();
+        _enable(OWNER, PLATFORM, address(verifier));
         vm.deal(WALLET, 100 ether);
     }
 

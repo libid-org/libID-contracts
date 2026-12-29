@@ -1,86 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {HonkStub} from "./HonkStub.sol";
-import {Test} from "forge-std/Test.sol";
-import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
-
-import {AttestationBuilder} from "./AttestationBuilder.sol";
-import {CeremonyAuthorization} from "../CeremonyAuthorization.sol";
 import {CeremonyAttestation} from "../CeremonyAttestation.sol";
-import {CeremonyProfile} from "../CeremonyProfile.sol";
+import {CeremonyAuthorization} from "../CeremonyAuthorization.sol";
 import {ICeremony} from "../ICeremony.sol";
-import {INotaryService} from "../INotaryService.sol";
-import {NotaryService} from "../NotaryService.sol";
-import {IHonkVerifier} from "../PlatformVerifierBase.sol";
-import {XPlatformVerifier} from "../XPlatformVerifier.sol";
-import {TlsNotaryVerifierBase} from "../TlsNotaryVerifierBase.sol";
+import {AttestationBuilder} from "./AttestationBuilder.sol";
+import {XForgerySuite} from "./XForgerySuite.t.sol";
 
-contract PlantedRangeForgeryTest is Test {
-    using AttestationBuilder for AttestationBuilder.Direction;
-
-    XPlatformVerifier verifier;
-    NotaryService notary;
-    uint256 quote;
-
-    address constant OWNER = address(0xA11CE);
-    uint256 constant NOTARY_KEY = 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80;
-    uint256 constant FEE = 0.001 ether;
-    uint64 constant T0 = 1_770_000_000;
-    bytes32 constant DOMAIN = keccak256(bytes("libid.bind-identity"));
-    bytes32 constant AUTH_NONCE = bytes32(uint256(0x5555555555555555555555555555555555555555555555555555555555555555));
-    /// The digest the fixtures are made for, derived in `setUp`.
-    bytes32 digest;
-    bytes32 constant TOKEN_COMMITMENT = bytes32(uint256(0x1111));
-    bytes32 constant IDENTITY_COMMITMENT = bytes32(uint256(0x2222));
-
-    function setUp() public {
-        digest = CeremonyAuthorization.digest(DOMAIN, 1, AUTH_NONCE, _txData());
-        vm.warp(T0 + 10);
-        NotaryService nImpl = new NotaryService();
-        notary = NotaryService(
-            address(
-                new ERC1967Proxy(
-                    address(nImpl), abi.encodeCall(NotaryService.initialize, (OWNER, vm.addr(NOTARY_KEY), FEE))
-                )
-            )
-        );
-        address honkAddr = HonkStub.deploy(HonkStub.BEARER_LINK);
-        XPlatformVerifier vImpl = new XPlatformVerifier();
-        verifier = XPlatformVerifier(
-            address(
-                new ERC1967Proxy(
-                    address(vImpl),
-                    abi.encodeCall(
-                        XPlatformVerifier.initialize, (OWNER, INotaryService(address(notary)), IHonkVerifier(honkAddr))
-                    )
-                )
-            )
-        );
-        quote = verifier.quote();
-        vm.deal(address(this), 100 ether);
-    }
-
-    function _tokenResponse() private pure returns (AttestationBuilder.Direction memory received) {
-        bytes memory prefix = '"access_token":"';
-        uint32 headEnd = 17;
-        uint32 prefixEnd = headEnd + uint32(prefix.length);
-        uint32 bearerEnd = prefixEnd + 12;
-        uint32 quoteEnd = bearerEnd + 1;
-        uint32 total = quoteEnd + 24;
-        received = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.two(
-                AttestationBuilder.Range({start: headEnd, value: prefix}),
-                AttestationBuilder.Range({start: bearerEnd, value: '"'})
-            ),
-            commitments: AttestationBuilder.two(
-                AttestationBuilder.Commitment({start: prefixEnd, end: bearerEnd, value: TOKEN_COMMITMENT}),
-                AttestationBuilder.Commitment({start: quoteEnd, end: total, value: bytes32(uint256(0x9999))})
-            ),
-            length: total
-        });
-    }
-
+contract PlantedRangeForgeryTest is XForgerySuite {
     /// A refresh-token exchange whose request line is revealed at offset 0 and
     /// whose only other revealed range is a planted header value; the body stays hidden.
     function _plantedHeaderToken() private view returns (ICeremony.Attestation memory) {
@@ -104,67 +31,12 @@ contract PlantedRangeForgeryTest is Test {
             length: total
         });
 
-        bytes memory attested = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, _tokenResponse());
-        return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
-    }
-
-    function _honestIdentity() private pure returns (ICeremony.Attestation memory) {
-        bytes memory head =
-            abi.encodePacked("GET /2/users/me HTTP/1.1\r\nhost: api.x.com", "\r\nauthorization: Bearer ");
-        bytes memory bearer = "TOKENTOKENTOKEN";
-        bytes memory tail = "\r\n\r\n";
-        uint32 bstart = uint32(head.length);
-        uint32 bend = bstart + uint32(bearer.length);
-        uint32 sentLen = bend + uint32(tail.length);
-        AttestationBuilder.Direction memory sent = AttestationBuilder.Direction({
-            revealed: AttestationBuilder.two(
-                AttestationBuilder.Range({start: 0, value: head}), AttestationBuilder.Range({start: bend, value: tail})
-            ),
-            commitments: AttestationBuilder.one(
-                AttestationBuilder.Commitment({start: bstart, end: bend, value: IDENTITY_COMMITMENT})
-            ),
-            length: sentLen
-        });
-        // Id and handle committed, the anchors around them revealed.
-        AttestationBuilder.Direction memory received;
-        received.commit('{"data":{', bytes32(uint256(0x5555)))
-            .reveal('"id":"')
-            .commit("2244994945", bytes32(uint256(0x3333)))
-            .reveal('","username":"')
-            .commit("alice", bytes32(uint256(0x4444)))
-            .reveal('"')
-            .commit("}}", bytes32(uint256(0x5555)));
-        bytes memory attested = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, received);
-        return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
-    }
-
-    function _txData() private pure returns (bytes memory) {
-        return abi.encode(address(0xBEEF));
-    }
-
-    function _base() private pure returns (TlsNotaryVerifierBase.TlsNotaryProof memory s) {
-        s.ceremonyVersion = 1;
-        s.operationDomain = DOMAIN;
-        s.authorizationNonce = AUTH_NONCE;
-        s.transactionData = _txData();
-        s.proof = hex"00";
-    }
-
-    function run(TlsNotaryVerifierBase.TlsNotaryProof memory s)
-        external
-        payable
-        returns (ICeremony.VerifiedClaim memory)
-    {
-        return verifier.verify{value: msg.value}(abi.encode(s));
+        return _tokenAnswered(sent);
     }
 
     /// A refresh grant with a planted header value posing as the body is refused.
     function test_aPlantedTokenRequestIsRejected() public {
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _base();
-        s.tokenSession = _plantedHeaderToken();
-        s.identitySession = _honestIdentity();
-        vm.expectPartialRevert(CeremonyAttestation.CoverageGap.selector);
-        this.run{value: quote}(s);
+        _refuses(_payload(_plantedHeaderToken(), _honestIdentity()), CeremonyAttestation.CoverageGap.selector);
     }
 
     /// Token session that reveals one body field per range.
@@ -189,16 +61,11 @@ contract PlantedRangeForgeryTest is Test {
 
         AttestationBuilder.Direction memory sent =
             AttestationBuilder.Direction({revealed: rs, commitments: AttestationBuilder.none(), length: e3});
-        bytes memory attested = AttestationBuilder.encode(CeremonyProfile.AUTHORITY_X_API, T0, sent, _tokenResponse());
-        return ICeremony.Attestation({attestedData: attested, proof: AttestationBuilder.sign(NOTARY_KEY, attested)});
+        return _tokenAnswered(sent);
     }
 
     function test_skeptic2_perFieldLayoutIsRejected() public {
-        TlsNotaryVerifierBase.TlsNotaryProof memory s = _base();
-        s.tokenSession = _perFieldToken();
-        s.identitySession = _honestIdentity();
         // The delimiters between the per-field ranges are uncovered.
-        vm.expectPartialRevert(CeremonyAttestation.CoverageGap.selector);
-        this.run{value: quote}(s);
+        _refuses(_payload(_perFieldToken(), _honestIdentity()), CeremonyAttestation.CoverageGap.selector);
     }
 }

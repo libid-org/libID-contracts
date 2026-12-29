@@ -1,21 +1,13 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
-
+import {AttestationBuilder} from "./AttestationBuilder.sol";
 import {CeremonyAttestation} from "../CeremonyAttestation.sol";
 import {CeremonyAuthorization} from "../CeremonyAuthorization.sol";
 import {CeremonyFields} from "../CeremonyFields.sol";
 import {CeremonyProfile} from "../CeremonyProfile.sol";
 import {RefTranscript} from "./TranscriptReference.sol";
-import {
-    Gen,
-    GitHubTranscripts,
-    LiveHelpers,
-    RefHelpers,
-    RefTranscripts,
-    XTranscripts
-} from "./TranscriptEquivalence.t.sol";
+import {Gen, LiveHelpers, RefHelpers, TranscriptTest, XTranscripts} from "./TranscriptEquivalence.t.sol";
 
 /// @notice Inputs that place decisive bytes at 32-byte word edges: offsets and
 ///         lengths within two of 0, 32, 64 and 96, and every byte value.
@@ -66,7 +58,8 @@ library Edge {
     /// @dev `data` with `piece` inserted at `at`, or at its end.
     function insert(bytes memory data, uint256 at, bytes memory piece) internal pure returns (bytes memory) {
         if (at > data.length) at = data.length;
-        return bytes.concat(Gen._slice(data, 0, at), piece, Gen._slice(data, at, data.length));
+        return
+            bytes.concat(AttestationBuilder.slice(data, 0, at), piece, AttestationBuilder.slice(data, at, data.length));
     }
 
     /// @dev `data` with `piece` written over it from `at`, cut at its end.
@@ -86,44 +79,12 @@ library Edge {
 /// @notice The transcript checks against their reference at word edges: delimiters,
 ///         escapes and line endings across a boundary, inputs ending one byte into
 ///         a word, every byte value in every class test, needles of 31 to 33 bytes.
-contract TranscriptWordEdgesTest is Test {
+contract TranscriptWordEdgesTest is TranscriptTest {
     using Gen for Gen.Rng;
     using Edge for Gen.Rng;
 
-    XTranscripts private x;
-    GitHubTranscripts private github;
-    RefTranscripts private refX;
-    RefTranscripts private refGitHub;
-    LiveHelpers private live;
-    RefHelpers private ref;
-
-    bytes32 private constant DIGEST = keccak256("digest");
-    bytes32 private constant NONCE = keccak256("nonce");
-
     bytes private constant JSON_ALPHABET = ' \t\r\n:,{}[]"a1\\';
     bytes private constant SAFE_ALPHABET = "aZ09*._-";
-
-    function setUp() public {
-        x = new XTranscripts();
-        github = new GitHubTranscripts();
-        refX = new RefTranscripts(false);
-        refGitHub = new RefTranscripts(true);
-        live = new LiveHelpers();
-        ref = new RefHelpers();
-    }
-
-    /// @dev Both calls succeed with equal return data or revert with equal revert data.
-    function _same(address a, bytes memory callA, address b, bytes memory callB) private view returns (bool) {
-        (bool okA, bytes memory retA) = a.staticcall(callA);
-        (bool okB, bytes memory retB) = b.staticcall(callB);
-        assertEq(okA, okB, "one implementation accepts what the other refuses");
-        assertEq(retA, retB, "the implementations answer differently");
-        return okA;
-    }
-
-    function _same(address a, address b, bytes memory call) private view returns (bool) {
-        return _same(a, call, b, call);
-    }
 
     // ─── JSON ───────────────────────────────────────────────────────
 
@@ -169,14 +130,14 @@ contract TranscriptWordEdgesTest is Test {
         while (haystack.length < length) {
             haystack = bytes.concat(haystack, unit);
         }
-        haystack = Gen._slice(haystack, 0, length);
+        haystack = AttestationBuilder.slice(haystack, 0, length);
         if (r.chance(30)) haystack = Edge.plant(haystack, r.near(length), abi.encodePacked(r.byteOf('ab"')));
         uint256 n = r.chance(60) ? uint256([uint8(1), 2, 16, 31, 32, 33, 63, 64, 65][r.pick(9)]) : r.near(70);
         bytes memory needle;
         if (length != 0 && r.chance(80)) {
             uint256 from = r.near(length - 1);
             uint256 to = from + n > length ? length : from + n;
-            needle = Gen._slice(haystack, from, to);
+            needle = AttestationBuilder.slice(haystack, from, to);
             if (needle.length != 0 && r.chance(40)) needle[needle.length - 1] ^= 0x01;
             if (needle.length != 0 && r.chance(15)) needle[0] ^= 0x01;
         } else {
@@ -217,7 +178,7 @@ contract TranscriptWordEdgesTest is Test {
             while (to < names.length && names[to] != "&") {
                 ++to;
             }
-            bytes memory name = Gen._slice(names, from, to);
+            bytes memory name = AttestationBuilder.slice(names, from, to);
             bytes memory value = _formValue(r);
             if (keccak256(name) == keccak256("code_verifier") && r.chance(90)) value = verifier;
             if (keccak256(name) == keccak256("grant_type") && r.chance(90)) value = "authorization_code";
@@ -318,7 +279,7 @@ contract TranscriptWordEdgesTest is Test {
         if (kind == 0) return r.padLine();
         if (kind == 1) return "";
         bytes memory word = "authorization";
-        if (kind == 2) word = Gen._slice(word, 0, 1 + r.pick(word.length));
+        if (kind == 2) word = AttestationBuilder.slice(word, 0, 1 + r.pick(word.length));
         word = r.respell(word);
         uint256 spaces = r.pick(3);
         for (uint256 i = 0; i < spaces; ++i) {
@@ -376,16 +337,7 @@ contract TranscriptWordEdgesTest is Test {
         Gen.Rng memory r = Gen.Rng(seed);
         (CeremonyAttestation.DirectionBlock memory block_, uint32 len) =
             _edgeIdentityRequest(r, CeremonyProfile.X_IDENTITY_REQUEST_LINE, 60);
-        if (!_same(address(live), address(ref), abi.encodeCall(LiveHelpers.requireBearerHeaderRequest, (block_, len))))
-        {
-            return;
-        }
-        _same(
-            address(live),
-            abi.encodeCall(LiveHelpers.bearerHeaderRequestJoin, (block_, len)),
-            address(ref),
-            abi.encodeCall(RefHelpers.concatRevealed, (block_))
-        );
+        _sameBearerHeaderRequest(block_, len);
     }
 
     /// @dev Pairs of partial, respelled or repeated `authorization` lines before the
@@ -446,8 +398,8 @@ contract TranscriptWordEdgesTest is Test {
         while (!(p.tokenRequiredHeaders[cut] == "\r" && p.tokenRequiredHeaders[cut + 1] == "\n")) {
             ++cut;
         }
-        bytes memory hostLine = Gen._slice(p.tokenRequiredHeaders, 0, cut);
-        bytes memory typeLine = Gen._slice(p.tokenRequiredHeaders, cut + 2, p.tokenRequiredHeaders.length);
+        bytes memory hostLine = AttestationBuilder.slice(p.tokenRequiredHeaders, 0, cut);
+        bytes memory typeLine = AttestationBuilder.slice(p.tokenRequiredHeaders, cut + 2, p.tokenRequiredHeaders.length);
         lines[n++] = r.chance(92) ? hostLine : r.headerLine(r.respell("host"), r.headerValue());
         lines[n++] =
             r.chance(85) ? typeLine : r.headerLine(r.respell("content-type"), "application/x-www-form-urlencoded");

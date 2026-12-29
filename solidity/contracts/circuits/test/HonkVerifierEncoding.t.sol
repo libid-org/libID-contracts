@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
-
-import {IHonkVerifier} from "../../ceremony/PlatformVerifierBase.sol";
+import {HonkFixture} from "./HonkFixture.t.sol";
 
 /// @notice A vendored Honk verifier rejects a proof whose field elements or
 ///         point coordinates are non-canonical, and one whose public-input
@@ -12,7 +10,7 @@ import {IHonkVerifier} from "../../ceremony/PlatformVerifierBase.sol";
 /// @dev Covers the range checks that `HonkVerifierProofTest`'s bit flips never
 ///      trip: a scalar `>= r`, a coordinate `>= q` and an over-wide pairing limb.
 ///      Uses the same real fixtures and artifacts as `HonkVerifierProofTest`.
-abstract contract HonkVerifierEncodingTest is Test {
+abstract contract HonkVerifierEncodingTest is HonkFixture {
     // BN254 base field modulus q: G1 point coordinates.
     uint256 internal constant Q = 21888242871839275222246405745257275088696311157297823662689037894645226208583;
     // BN254 scalar field modulus r: the proof's Fr elements.
@@ -24,21 +22,6 @@ abstract contract HonkVerifierEncodingTest is Test {
     uint256 internal constant PAIRING_LO_LIMB_WORD = 0;
     uint256 internal constant COORDINATE_WORD = 8;
     uint256 internal constant SCALAR_WORD = 28;
-
-    IHonkVerifier private verifier;
-    bytes private proof;
-    bytes32[] private publicInputs;
-
-    function _artifact() internal pure virtual returns (string memory);
-    function _fixture() internal pure virtual returns (string memory);
-    function _gasCap() internal pure virtual returns (uint64);
-
-    function setUp() public {
-        verifier = IHonkVerifier(vm.deployCode(_artifact()));
-        string memory json = vm.readFile(_fixture());
-        proof = vm.parseJsonBytes(json, ".proof");
-        publicInputs = vm.parseJsonBytes32Array(json, ".public_inputs");
-    }
 
     function test_acceptsTheUnchangedProof() public view {
         assertTrue(_verifies(proof, publicInputs), "the fixture proof does not verify");
@@ -95,17 +78,6 @@ abstract contract HonkVerifierEncodingTest is Test {
         uint256 slot = word * 32;
         assembly {
             mstore(add(add(data, 32), slot), value)
-        }
-    }
-
-    /// Whether `verify` says yes; a Honk verifier rejects by reverting, and an
-    /// invalid point makes a precompile consume the gas forwarded, so the call
-    /// is capped.
-    function _verifies(bytes memory p, bytes32[] memory inputs) private view returns (bool) {
-        try verifier.verify{gas: _gasCap()}(p, inputs) returns (bool ok) {
-            return ok;
-        } catch {
-            return false;
         }
     }
 }

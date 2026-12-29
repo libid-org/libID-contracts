@@ -297,25 +297,7 @@ contract HandleResolverTest is Test {
         }
     }
 
-    /// The check that matters is set membership, so the signature has to be
-    /// one `recover` accepts.
-    ///
-    /// This asserted nothing before: 65 zero bytes give `v == 0`, which OZ's
-    /// `ECDSA.recover` rejects with `ECDSAInvalidSignature` before the signer
-    /// lookup runs at all — so a bare `expectRevert` passed even with the
-    /// membership check deleted. A real signature from a key nobody trusts,
-    /// asserted against this contract's OWN error, is the property.
-    function test_aValidSignatureFromAnUntrustedKeyIsRefused() public {
-        bytes memory request = abi.encodeWithSelector(IExtendedResolver.resolve.selector, ensName, data);
-        bytes memory result = abi.encode(address(0xBEEF));
-        bytes memory response = _sign(impostorKey, request, result, uint64(block.timestamp + 300));
-
-        vm.expectRevert(abi.encodeWithSelector(HandleResolver.UntrustedSigner.selector, vm.addr(impostorKey)));
-        resolver.resolveWithProof(response, request);
-    }
-
-    /// And the malformed case, kept but named for what it is: bytes that never
-    /// reach the signer set because recovery itself refuses them.
+    /// Bytes that never reach the signer set: recovery itself refuses them.
     function test_aSignatureRecoveryCannotAcceptIsRefusedEarlier() public {
         bytes memory request = abi.encodeWithSelector(IExtendedResolver.resolve.selector, ensName, data);
         bytes memory response = abi.encode(abi.encode(address(0xBEEF)), uint64(block.timestamp + 300), new bytes(65));

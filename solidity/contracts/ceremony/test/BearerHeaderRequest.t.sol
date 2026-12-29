@@ -2,6 +2,8 @@
 pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
+
+import {AttestationBuilder} from "./AttestationBuilder.sol";
 import {CeremonyAttestation} from "../CeremonyAttestation.sol";
 
 /// @notice The identity-session request checks of REQ-COMMON-35, -39 and -40.
@@ -61,8 +63,8 @@ contract BearerHeaderRequestTest is Test {
 
         // The cut falls six bytes into the victim's needle.
         uint32 cut = uint32(head.length + 6);
-        bytes memory a = abi.encodePacked(head, _slice(victim, 0, 6));
-        bytes memory b = abi.encodePacked(_slice(victim, 6, victim.length), own);
+        bytes memory a = abi.encodePacked(head, AttestationBuilder.slice(victim, 0, 6));
+        bytes memory b = abi.encodePacked(AttestationBuilder.slice(victim, 6, victim.length), own);
         uint32 bearerStart = uint32(a.length + b.length);
         uint32 bearerEnd = bearerStart + 16;
         uint32 total = bearerEnd + uint32(tail.length);
@@ -77,13 +79,6 @@ contract BearerHeaderRequestTest is Test {
 
         vm.expectPartialRevert(CeremonyAttestation.NotOneAuthorizationHeader.selector);
         this.run(CeremonyAttestation.DirectionBlock({revealed: rev, commitments: com}), total);
-    }
-
-    function _slice(bytes memory d, uint256 f, uint256 t) private pure returns (bytes memory o) {
-        o = new bytes(t - f);
-        for (uint256 i = 0; i < o.length; ++i) {
-            o[i] = d[f + i];
-        }
     }
 
     function test_acceptsAnHonestIdentityRequest() public view {
@@ -254,9 +249,11 @@ contract BearerHeaderRequestTest is Test {
         for (uint256 i = 0; i + 1 < n; ++i) {
             rev[i] = b.revealed[i];
         }
-        rev[n - 1] = CeremonyAttestation.RevealedRange({start: last.start, end: cut, value: _slice(last.value, 0, at)});
+        rev[n - 1] = CeremonyAttestation.RevealedRange({
+            start: last.start, end: cut, value: AttestationBuilder.slice(last.value, 0, at)
+        });
         rev[n] = CeremonyAttestation.RevealedRange({
-            start: cut, end: last.end, value: _slice(last.value, at, last.value.length)
+            start: cut, end: last.end, value: AttestationBuilder.slice(last.value, at, last.value.length)
         });
         b.revealed = rev;
         return b;
