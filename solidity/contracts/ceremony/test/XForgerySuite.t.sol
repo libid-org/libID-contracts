@@ -57,10 +57,11 @@ abstract contract XForgerySuite is TlsNotarySuite {
         return _signed(CeremonyProfile.AUTHORITY_X_API, sent, received);
     }
 
-    /// Id and handle committed, the anchors around them revealed.
+    /// A 200 response with id and handle committed, the anchors around them revealed.
     function _honestIdentity() internal pure returns (ICeremony.Attestation memory) {
         AttestationBuilder.Direction memory received;
-        received.commit('{"data":{', OTHER)
+        received.okHead("OK", bytes32(uint256(0x8888)))
+            .commit('{"data":{', OTHER)
             .reveal('"id":"')
             .commit("2244994945", ID_COMMITMENT)
             .reveal('","username":"')
