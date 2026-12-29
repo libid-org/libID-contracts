@@ -33,28 +33,20 @@ abstract contract XForgerySuite is TlsNotarySuite {
         s.identitySession = identity;
     }
 
-    /// The token session of a request, answered by a framed bearer after 17
-    /// bytes that nothing covers.
+    /// The token session of a request, answered by an honest response: the head as the
+    /// clients reveal it, the framed bearer and the hidden rest of the JSON.
     function _tokenAnswered(AttestationBuilder.Direction memory sent)
         internal
         pure
         returns (ICeremony.Attestation memory)
     {
         AttestationBuilder.Direction memory received;
-        received.length = 17;
-        return _signed(CeremonyProfile.AUTHORITY_X_API, sent, _bearerAppended(received));
-    }
-
-    /// `received` followed by the framed bearer and the hidden rest of the JSON.
-    function _bearerAppended(AttestationBuilder.Direction memory received)
-        internal
-        pure
-        returns (AttestationBuilder.Direction memory)
-    {
-        return received.reveal('"access_token":"')
+        received.okHead("OK", bytes32(uint256(0x8888)))
+            .reveal('"access_token":"')
             .commit("BEARERBEARER", TOKEN_COMMITMENT)
             .reveal('"')
             .commit(new bytes(24), bytes32(uint256(0x9999)));
+        return _signed(CeremonyProfile.AUTHORITY_X_API, sent, received);
     }
 
     /// The honest identity request, answered by `received`.

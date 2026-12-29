@@ -92,7 +92,7 @@ abstract contract RealTlsNotaryProofTest is TlsNotarySuite {
 
     /// The captured session's two records, as the Notary Service hands them on.
     function _captured()
-        internal
+        private
         returns (CeremonyAttestation.AttestedData memory token, CeremonyAttestation.AttestedData memory identity)
     {
         string memory json = _capturedSession();
@@ -102,7 +102,7 @@ abstract contract RealTlsNotaryProofTest is TlsNotarySuite {
         identity = notary.verify{value: FEE}(a.attestedData, a.proof);
     }
 
-    function _capturedAuthorization() internal view returns (bytes32 sessionDigest, bytes32 nonce) {
+    function _capturedAuthorization() private view returns (bytes32 sessionDigest, bytes32 nonce) {
         string memory json = _capturedSession();
         return (vm.parseJsonBytes32(json, ".authorization_digest"), vm.parseJsonBytes32(json, ".authorization_nonce"));
     }
