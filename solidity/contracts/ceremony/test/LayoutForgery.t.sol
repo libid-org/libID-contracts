@@ -26,6 +26,12 @@ contract LayoutForgeryTest is XForgerySuite {
         return _tokenAnswered(AttestationBuilder.whole(request));
     }
 
+    /// The honest sessions pass together, so a forged one beside an honest one is refused for its forgery.
+    function test_theHonestSessionsAreAccepted() public {
+        ICeremony.VerifiedClaim memory claimed = this.run{value: quote}(_payload(_honestToken(), _honestIdentity()));
+        assertEq(claimed.clientIdentifier, "attackerapp");
+    }
+
     /// Received side of account 999 whose display name is the victim's id; three
     /// reveals whose concatenation reads as the victim's identity.
     function _seamIdentity() private pure returns (AttestationBuilder.Direction memory received) {
