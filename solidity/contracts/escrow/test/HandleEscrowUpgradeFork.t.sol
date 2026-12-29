@@ -22,6 +22,8 @@ import {IHandleEscrowLegacyEvents} from "../IHandleEscrowLegacyEvents.sol";
 ///      FOUNDRY_PROFILE=fork FORK_RPC_URL=<rpc> FORK_HANDLE_ESCROW=<handle_escrow> \
 ///      forge test --match-path contracts/escrow/test/HandleEscrowUpgradeFork.t.sol
 ///
+///      Without the profile forge finds no test and still exits 0: look for `1 passed`.
+///
 ///      Skips when the forked registry takes no X bindings. Holders are mocked on the
 ///      registry's `handleBinding`.
 contract HandleEscrowUpgradeForkTest is Test {

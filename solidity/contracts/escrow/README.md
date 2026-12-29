@@ -119,6 +119,9 @@ FOUNDRY_PROFILE=fork FORK_RPC_URL=<rpc> FORK_HANDLE_ESCROW=<handle_escrow> \
 forge test --match-path contracts/escrow/test/HandleEscrowUpgradeFork.t.sol
 ```
 
+It was checked only where forge says `1 passed`: without the profile forge finds
+no test and still exits 0.
+
 ## Who owns a deposit
 
 - A deposit belongs to `msg.sender`, the only address that can refund it, to

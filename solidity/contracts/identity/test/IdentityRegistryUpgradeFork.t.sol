@@ -17,6 +17,8 @@ import {ForkSuite} from "./ForkSuite.t.sol";
 ///      FOUNDRY_PROFILE=fork FORK_RPC_URL=<rpc> FORK_IDENTITY_REGISTRY=<identity_registry> \
 ///      forge test --match-path contracts/identity/test/IdentityRegistryUpgradeFork.t.sol
 ///
+///      Without the profile forge finds no test and still exits 0: look for `1 passed`.
+///
 ///      The deployed Proof Verifier stays in place, its `quote` and `verify`
 ///      mocked, so no proof is needed.
 contract IdentityRegistryUpgradeForkTest is ForkSuite {
