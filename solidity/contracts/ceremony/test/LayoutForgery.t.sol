@@ -3,14 +3,11 @@ pragma solidity ^0.8.24;
 
 import {CeremonyAttestation} from "../CeremonyAttestation.sol";
 import {CeremonyAuthorization} from "../CeremonyAuthorization.sol";
-import {CeremonyProfile} from "../CeremonyProfile.sol";
 import {ICeremony} from "../ICeremony.sol";
 import {AttestationBuilder} from "./AttestationBuilder.sol";
 import {XForgerySuite} from "./XForgerySuite.t.sol";
 
 contract LayoutForgeryTest is XForgerySuite {
-    using AttestationBuilder for AttestationBuilder.Direction;
-
     /// Honest token session with one revealed sent range, as `_tokenBody` requires.
     function _honestToken() private view returns (ICeremony.Attestation memory) {
         bytes memory body = abi.encodePacked(
@@ -26,10 +23,7 @@ contract LayoutForgeryTest is XForgerySuite {
             body
         );
 
-        // The head revealed as the clients reveal it, then the framed bearer.
-        AttestationBuilder.Direction memory received;
-        received.okHead("OK", bytes32(uint256(0x8888)));
-        return _signed(CeremonyProfile.AUTHORITY_X_API, AttestationBuilder.whole(request), _bearerAppended(received));
+        return _tokenAnswered(AttestationBuilder.whole(request));
     }
 
     /// Received side of account 999 whose display name is the victim's id; three
