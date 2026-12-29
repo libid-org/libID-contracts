@@ -32,6 +32,7 @@ fs_permissions = [
 # eden-testnet's rules, which a default run would overwrite with cancun's.
 gas_snapshot_emit = false
 # The upgrade tests on a fork need a network: the `fork` profile runs them.
+# Named without it, forge finds no test and still exits 0.
 no_match_path = "contracts/*/test/*Fork.t.sol"
 
 # What verifying a claim and depositing to the escrow cost, recorded in

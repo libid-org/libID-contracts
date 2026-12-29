@@ -17,6 +17,8 @@ import {ForkSuite} from "../../identity/test/ForkSuite.t.sol";
 ///      FOUNDRY_PROFILE=fork FORK_RPC_URL=<rpc> FORK_REFERRAL_SPLITTER=<referral_splitter> \
 ///      forge test --match-path contracts/referral/test/ReferralSplitterV2UpgradeFork.t.sol
 ///
+///      Without the profile forge finds no test and still exits 0: look for `1 passed`.
+///
 ///      The registry's Proof Verifier stays in place, its `quote` and `verify`
 ///      mocked, so no proof is needed.
 contract ReferralSplitterV2UpgradeForkTest is ForkSuite {
