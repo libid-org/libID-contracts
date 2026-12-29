@@ -11,9 +11,14 @@ import {ForkSuite} from "./ForkSuite.t.sol";
 /// @notice Upgrades a deployed registry proxy on a fork to this source, then
 ///         binds through `bind` and `bindWithFeeCall`. A binding written by the
 ///         deployed code reads back unchanged through the new code.
-/// @dev Runs only with `FORK_RPC_URL` and `FORK_IDENTITY_REGISTRY` set, e.g. a
-///      testnet's RPC and its `identity_registry`. The deployed Proof Verifier
-///      stays in place, its `quote` and `verify` mocked, so no proof is needed.
+/// @dev Runs under the `fork` profile alone. From `solidity/`, with the network's
+///      RPC and the `identity_registry` of its chain-configurations network file:
+///
+///      FOUNDRY_PROFILE=fork FORK_RPC_URL=<rpc> FORK_IDENTITY_REGISTRY=<identity_registry> \
+///      forge test --match-path contracts/identity/test/IdentityRegistryUpgradeFork.t.sol
+///
+///      The deployed Proof Verifier stays in place, its `quote` and `verify`
+///      mocked, so no proof is needed.
 contract IdentityRegistryUpgradeForkTest is ForkSuite {
     address owner;
 
@@ -23,9 +28,7 @@ contract IdentityRegistryUpgradeForkTest is ForkSuite {
     address host = makeAddr("fork host");
 
     function setUp() public {
-        address proxy = _forkedProxy("FORK_IDENTITY_REGISTRY");
-        if (proxy == address(0)) return;
-        _useRegistry(IdentityRegistry(proxy));
+        _useRegistry(IdentityRegistry(_forkedProxy("FORK_IDENTITY_REGISTRY")));
         owner = registry.owner();
         vm.deal(holder, 1 ether);
     }

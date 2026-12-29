@@ -31,6 +31,8 @@ fs_permissions = [
 # Only the `gas` profile writes gas snapshots: they are measured under
 # eden-testnet's rules, which a default run would overwrite with cancun's.
 gas_snapshot_emit = false
+# The upgrade tests on a fork need a network: the `fork` profile runs them.
+no_match_path = "contracts/*/test/*Fork.t.sol"
 
 # What verifying a claim and depositing to the escrow cost, recorded in
 # snapshots/ by ClaimVerificationGas.t.sol and HandleEscrowGas.t.sol. CI fails
@@ -50,6 +52,12 @@ evm_version = "osaka"
 isolate = false
 gas_snapshot_emit = true
 match_path = "contracts/{ceremony/test/ClaimVerificationGas,escrow/test/HandleEscrowGas}.t.sol"
+
+# The upgrades of deployed contracts, each on a fork of its network. The comment
+# in each file has its command and variables; a missing variable is an error.
+[profile.fork]
+match_path = "contracts/*/test/*Fork.t.sol"
+no_match_path = ""
 
 # CI runs `forge lint -D notes`, which fails on any finding. `forge build`
 # runs the same linter but only prints.

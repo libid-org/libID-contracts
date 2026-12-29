@@ -14,11 +14,12 @@ import {IHandleEscrowLegacyEvents} from "../IHandleEscrowLegacyEvents.sol";
 /// @notice Upgrades a deployed escrow proxy on a fork to this source. Balances, rounds and
 ///         contributions the deployed code wrote read back unchanged, `deposit` still works
 ///         and logs no source, and the source functions log theirs.
-/// @dev A manual check, run once per network before upgrading its proxy; CI skips it. It fails
-///      by design once that proxy runs the source code. From `solidity/`, with the network's
-///      RPC and the `handle_escrow` of its chain-configurations network file:
+/// @dev A manual check, run once per network before upgrading its proxy, under the `fork`
+///      profile alone. It fails by design once that proxy runs the source code. From
+///      `solidity/`, with the network's RPC and the `handle_escrow` of its chain-configurations
+///      network file:
 ///
-///      FORK_RPC_URL=<rpc> FORK_HANDLE_ESCROW=<handle_escrow> \
+///      FOUNDRY_PROFILE=fork FORK_RPC_URL=<rpc> FORK_HANDLE_ESCROW=<handle_escrow> \
 ///      forge test --match-path contracts/escrow/test/HandleEscrowUpgradeFork.t.sol
 ///
 ///      Skips when the forked registry takes no X bindings. Holders are mocked on the
@@ -39,13 +40,8 @@ contract HandleEscrowUpgradeForkTest is Test {
     bytes32 openNode = TestNodes.handleNode(X, "forkescrow2");
 
     function setUp() public {
-        string memory rpc = vm.envOr("FORK_RPC_URL", string(""));
-        if (bytes(rpc).length == 0) {
-            vm.skip(true);
-            return;
-        }
-        vm.createSelectFork(rpc);
         escrow = HandleEscrow(vm.envAddress("FORK_HANDLE_ESCROW"));
+        vm.createSelectFork(vm.envString("FORK_RPC_URL"));
         registry = escrow.registry();
         owner = escrow.owner();
         native = escrow.NATIVE();
