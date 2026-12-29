@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {GitHubTranscripts} from "./TranscriptEquivalence.t.sol";
+import {GitHubTranscripts, XTranscripts} from "./TranscriptEquivalence.t.sol";
 import {HonkStub} from "./HonkStub.sol";
 import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.sol";
 
@@ -834,7 +834,9 @@ contract GitHubPlatformVerifierTest is RealTlsNotaryProofTest {
     /// @dev A captured session passes every transcript check.
     function test_theRealTokenSessionAndIdentityRequestVerify() public {
         _realSessionVerifies(
-            new GitHubTranscripts(), CeremonyProfile.AUTHORITY_GITHUB, CeremonyProfile.AUTHORITY_GITHUB_API
+            XTranscripts(address(new GitHubTranscripts())),
+            CeremonyProfile.AUTHORITY_GITHUB,
+            CeremonyProfile.AUTHORITY_GITHUB_API
         );
     }
 
