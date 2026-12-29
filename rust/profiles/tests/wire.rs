@@ -58,26 +58,32 @@ trait Head {
     fn assert_head_admits(&self, wire: &[u8], body_len: usize);
 }
 
-/// The bytes hyper writes for `request`, read up to the end of its head or later.
-async fn hyper_writes(request: hyper::Request<Full<Bytes>>) -> Vec<u8> {
-    let (client, mut server) = duplex(1 << 13);
-    let (mut sender, connection) =
-        handshake(TokioIo::new(client)).await.expect("handshake");
-    tokio::spawn(connection);
-    let sending = tokio::spawn(async move { sender.send_request(request).await });
+trait Written {
+    /// The bytes hyper writes for it, read up to the end of its head or later.
+    async fn written_by_hyper(self) -> Vec<u8>;
+}
 
-    let mut wire = Vec::new();
-    let mut buf = [0u8; 2048];
-    while !wire.windows(4).any(|w| w == b"\r\n\r\n") {
-        let read = server.read(&mut buf).await.expect("read");
-        assert!(read > 0, "the connection closed before the request head");
-        wire.extend_from_slice(&buf[..read]);
+impl Written for hyper::Request<Full<Bytes>> {
+    async fn written_by_hyper(self) -> Vec<u8> {
+        let (client, mut server) = duplex(1 << 13);
+        let (mut sender, connection) =
+            handshake(TokioIo::new(client)).await.expect("handshake");
+        tokio::spawn(connection);
+        let sending = tokio::spawn(async move { sender.send_request(self).await });
+
+        let mut wire = Vec::new();
+        let mut buf = [0u8; 2048];
+        while !wire.windows(4).any(|w| w == b"\r\n\r\n") {
+            let read = server.read(&mut buf).await.expect("read");
+            assert!(read > 0, "the connection closed before the request head");
+            wire.extend_from_slice(&buf[..read]);
+        }
+
+        // No response ever comes; the pending send fails, which is expected.
+        drop(server);
+        let _ = sending.await;
+        wire
     }
-
-    // No response ever comes; the pending send fails, which is expected.
-    drop(server);
-    let _ = sending.await;
-    wire
 }
 
 impl Head for TokenSession {
@@ -102,7 +108,7 @@ impl Head for TokenSession {
             .body(Full::new(Bytes::from(body)))
             .expect("valid request");
 
-        let mut wire = hyper_writes(request).await;
+        let mut wire = request.written_by_hyper().await;
         let end = wire
             .windows(4)
             .position(|w| w == b"\r\n\r\n")
@@ -198,7 +204,7 @@ async fn a_length_the_builder_sets_itself_is_written_once() {
     let request = request
         .body(Full::new(Bytes::from(body)))
         .expect("valid request");
-    let wire = hyper_writes(request).await;
+    let wire = request.written_by_hyper().await;
     session.assert_head_admits(&wire, body.len());
 }
 
@@ -217,7 +223,7 @@ async fn hyper_writes_field_names_in_lower_case() {
         .header("Content-Type", "application/x-www-form-urlencoded")
         .body(Full::new(Bytes::from_static(b"a=1")))
         .expect("valid request");
-    let wire = hyper_writes(request).await;
+    let wire = request.written_by_hyper().await;
 
     let head = String::from_utf8_lossy(&wire).to_string();
     assert!(head.contains("\r\nhost: api.x.com\r\n"), "{head:?}");
