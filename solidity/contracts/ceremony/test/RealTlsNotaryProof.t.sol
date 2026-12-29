@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {AttestationBuilder} from "./AttestationBuilder.sol";
 import {HonkStub} from "./HonkStub.sol";
 import {TlsNotarySuite} from "./TlsNotarySuite.t.sol";
-import {XTranscripts} from "./TranscriptEquivalence.t.sol";
+import {Transcripts} from "./TranscriptEquivalence.t.sol";
 import {IHonkVerifierErrors} from "../../circuits/IHonkVerifierErrors.sol";
 import {CeremonyAttestation} from "../CeremonyAttestation.sol";
 import {ICeremony} from "../ICeremony.sol";
@@ -36,6 +36,9 @@ abstract contract RealTlsNotaryProofTest is TlsNotarySuite {
 
     /// The profile's allowance for an observation ahead of the chain.
     function _allowance() internal pure virtual returns (uint64);
+
+    /// Expects `NoFramedCommitment` for a response that reveals `decoy` and hides the id's own member.
+    function _refusesTheIdBehind(bytes memory decoy) internal virtual;
 
     // ─── The fixtures ───────────────────────────────────────────────
 
@@ -106,7 +109,7 @@ abstract contract RealTlsNotaryProofTest is TlsNotarySuite {
 
     /// The captured session passes every transcript check of `live`, whose two records
     /// name these authorities.
-    function _realSessionVerifies(XTranscripts live, bytes32 tokenAuthority, bytes32 identityAuthority) internal {
+    function _realSessionVerifies(Transcripts live, bytes32 tokenAuthority, bytes32 identityAuthority) internal {
         (CeremonyAttestation.AttestedData memory token, CeremonyAttestation.AttestedData memory identity) = _captured();
         assertEq(token.authorityId, tokenAuthority);
         assertEq(identity.authorityId, identityAuthority);
@@ -270,5 +273,14 @@ abstract contract RealTlsNotaryProofTest is TlsNotarySuite {
             rest[i] = haystack[at + 1 + i];
         }
         assertEq(AttestationBuilder.indexOf(rest, needle), type(uint256).max, "commitment twice in the record");
+    }
+
+    // ─── The identity response ──────────────────────────────────────
+
+    /// @dev An id anchor escaped inside a revealed string is no anchor: with
+    ///      the real member hidden, nothing frames the id.
+    function test_refusesAnEscapedIdAnchorInARevealedString() public {
+        _refusesTheIdBehind('"name":"x\\"id\\":\\"999\\"y",');
+        _refusesTheIdBehind('"bio":"\\"id\\":999,",');
     }
 }

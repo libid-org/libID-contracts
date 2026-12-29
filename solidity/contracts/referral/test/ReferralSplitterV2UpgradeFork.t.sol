@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {Test} from "forge-std/Test.sol";
 import {ERC1967Utils} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Utils.sol";
 
-import {CeremonyProfile} from "../../ceremony/CeremonyProfile.sol";
-import {ICeremony} from "../../ceremony/ICeremony.sol";
-import {IProofVerifier} from "../../ceremony/IProofVerifier.sol";
 import {IdentityRegistry} from "../../identity/IdentityRegistry.sol";
-import {TestNodes} from "../../identity/test/TestNodes.sol";
 import {ReferralSplitterV2} from "../ReferralSplitterV2.sol";
+import {ForkSuite} from "../../identity/test/ForkSuite.t.sol";
 
 /// @notice Upgrades a deployed splitter proxy on a fork to this source, with a
 ///         bind through it before the upgrade and after. The settings the
@@ -19,52 +15,24 @@ import {ReferralSplitterV2} from "../ReferralSplitterV2.sol";
 ///      testnet's RPC and its `referral_splitter`. The registry's Proof
 ///      Verifier stays in place, its `quote` and `verify` mocked, so no proof
 ///      is needed.
-contract ReferralSplitterV2UpgradeForkTest is Test {
+contract ReferralSplitterV2UpgradeForkTest is ForkSuite {
     ReferralSplitterV2 splitter;
-    IdentityRegistry registry;
-    IProofVerifier proofVerifier;
 
-    bytes32 constant X = CeremonyProfile.PLATFORM_X;
-    uint16 constant V1 = 1;
     uint16 constant HALF = 5_000;
-    uint256 constant QUOTE = 0.002 ether;
 
     address binder = makeAddr("fork binder");
 
     function setUp() public {
-        string memory rpc = vm.envOr("FORK_RPC_URL", string(""));
-        address proxy = vm.envOr("FORK_REFERRAL_SPLITTER", address(0));
-        if (bytes(rpc).length == 0 || proxy == address(0)) {
-            vm.skip(true);
-            return;
-        }
-        vm.createSelectFork(rpc);
+        address proxy = _forkedProxy("FORK_REFERRAL_SPLITTER");
+        if (proxy == address(0)) return;
         splitter = ReferralSplitterV2(proxy);
-        registry = IdentityRegistry(address(splitter.REGISTRY()));
-        proofVerifier = registry.proofVerifier();
-        vm.mockCall(address(proofVerifier), abi.encodeCall(IProofVerifier.quote, (X, V1)), abi.encode(QUOTE));
+        _useRegistry(IdentityRegistry(address(splitter.REGISTRY())));
         vm.deal(binder, 1 ether);
     }
 
     /// The payload `n`, its claim mocked: the binder's id `n` with handle `forksplit<n>`, observed now.
     function _payload(uint256 n) private returns (bytes memory payload) {
-        payload = abi.encode("fork payload", n);
-        ICeremony.VerifiedClaim memory claimed = ICeremony.VerifiedClaim({
-            sessionId: keccak256(abi.encode("fork session", n, block.number)),
-            operationDomain: registry.OPERATION_DOMAIN(),
-            transactionData: abi.encode(binder),
-            ceremonyVersion: 1,
-            clientIdentifier: "fork",
-            idNode: TestNodes.idNode(X, vm.toString(9_100_000_000 + n)),
-            handleNode: TestNodes.handleNode(X, string.concat("forksplit", vm.toString(n))),
-            metadataObservedAt: uint64(block.timestamp)
-        });
-        vm.mockCall(
-            address(proofVerifier), abi.encodeCall(IProofVerifier.verify, (X, V1, payload)), abi.encode(claimed)
-        );
-        vm.mockCall(
-            address(proofVerifier), abi.encodeCall(IProofVerifier.quoteFor, (X, V1, payload)), abi.encode(QUOTE)
-        );
+        (payload,) = _claimed(n, binder, 9_100_000_000 + n, string.concat("forksplit", vm.toString(n)));
     }
 
     /// The binder binds payload `n` through the splitter, paying `paid` with no referral.
