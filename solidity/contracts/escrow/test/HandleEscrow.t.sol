@@ -41,13 +41,7 @@ address constant NATIVE = NATIVE_TOKEN;
 contract HandleEscrowV2 is HandleEscrow {
     /// @custom:storage-location erc7201:libid.storage.HandleEscrow
     struct V2Storage {
-        mapping(bytes32 => mapping(address => uint256)) held;
-        IIdentityRegistry registry;
-        mapping(bytes32 => mapping(address => uint256)) round;
-        mapping(bytes32 => mapping(address => mapping(uint256 => mapping(address => HandleEscrow.Contribution))))
-            contributions;
-        mapping(bytes32 => uint256) sourceFees;
-        address sourceFeeRecipient;
+        HandleEscrowStorage base;
         uint256 appended;
     }
 
@@ -74,10 +68,10 @@ contract HandleEscrowV2 is HandleEscrow {
     {
         V2Storage storage $ = _v2();
         return (
-            $.held[node][token],
-            address($.registry),
-            $.round[node][token],
-            $.contributions[node][token][round_][sender],
+            $.base.held[node][token],
+            address($.base.registry),
+            $.base.round[node][token],
+            $.base.contributions[node][token][round_][sender],
             $.appended
         );
     }
