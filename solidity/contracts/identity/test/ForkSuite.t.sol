@@ -19,16 +19,10 @@ abstract contract ForkSuite is Test {
     uint16 constant V1 = 1;
     uint256 constant QUOTE = 0.002 ether;
 
-    /// The address in `variable`, on the fork; skips the test and gives zero unless it and
-    /// `FORK_RPC_URL` are set.
+    /// The address in `variable`, on the fork; fails with the name of whichever variable is missing.
     function _forkedProxy(string memory variable) internal returns (address proxy) {
-        string memory rpc = vm.envOr("FORK_RPC_URL", string(""));
-        proxy = vm.envOr(variable, address(0));
-        if (bytes(rpc).length == 0 || proxy == address(0)) {
-            vm.skip(true);
-            return address(0);
-        }
-        vm.createSelectFork(rpc);
+        proxy = vm.envAddress(variable);
+        vm.createSelectFork(vm.envString("FORK_RPC_URL"));
     }
 
     /// Binds go through `registry_`, each quoted at QUOTE.

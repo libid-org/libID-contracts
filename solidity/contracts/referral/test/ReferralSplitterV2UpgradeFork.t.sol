@@ -11,10 +11,14 @@ import {ForkSuite} from "../../identity/test/ForkSuite.t.sol";
 ///         bind through it before the upgrade and after. The settings the
 ///         deployed code wrote read back unchanged, no discount is allowed
 ///         until the owner allows one, and an allowed one is then paid.
-/// @dev Runs only with `FORK_RPC_URL` and `FORK_REFERRAL_SPLITTER` set, e.g. a
-///      testnet's RPC and its `referral_splitter`. The registry's Proof
-///      Verifier stays in place, its `quote` and `verify` mocked, so no proof
-///      is needed.
+/// @dev Runs under the `fork` profile alone. From `solidity/`, with the network's
+///      RPC and the `referral_splitter` of its chain-configurations network file:
+///
+///      FOUNDRY_PROFILE=fork FORK_RPC_URL=<rpc> FORK_REFERRAL_SPLITTER=<referral_splitter> \
+///      forge test --match-path contracts/referral/test/ReferralSplitterV2UpgradeFork.t.sol
+///
+///      The registry's Proof Verifier stays in place, its `quote` and `verify`
+///      mocked, so no proof is needed.
 contract ReferralSplitterV2UpgradeForkTest is ForkSuite {
     ReferralSplitterV2 splitter;
 
@@ -23,9 +27,7 @@ contract ReferralSplitterV2UpgradeForkTest is ForkSuite {
     address binder = makeAddr("fork binder");
 
     function setUp() public {
-        address proxy = _forkedProxy("FORK_REFERRAL_SPLITTER");
-        if (proxy == address(0)) return;
-        splitter = ReferralSplitterV2(proxy);
+        splitter = ReferralSplitterV2(_forkedProxy("FORK_REFERRAL_SPLITTER"));
         _useRegistry(IdentityRegistry(address(splitter.REGISTRY())));
         vm.deal(binder, 1 ether);
     }

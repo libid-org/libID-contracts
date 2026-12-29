@@ -107,13 +107,15 @@ Roll the upgrade out in this order:
 
 Before upgrading a network's proxy, run `HandleEscrowUpgradeFork.t.sol`
 against it once. It upgrades the live proxy on a fork and checks that the
-books read back unchanged and both deposit shapes log as documented. CI skips
-it, and it fails by design once the proxy runs the source code. It skips when
-the forked registry takes no X bindings. From `solidity/`, with the network's
-RPC and the `handle_escrow` of its chain-configurations network file:
+books read back unchanged and both deposit shapes log as documented. It
+runs under the `fork` profile alone, so CI leaves it out, and fails without the
+network's RPC or the proxy's address. It also fails by design once the proxy
+runs the source code. It skips when the forked registry takes no X bindings.
+From `solidity/`, with the network's RPC and the `handle_escrow` of its
+chain-configurations network file:
 
 ```sh
-FORK_RPC_URL=<rpc> FORK_HANDLE_ESCROW=<handle_escrow> \
+FOUNDRY_PROFILE=fork FORK_RPC_URL=<rpc> FORK_HANDLE_ESCROW=<handle_escrow> \
 forge test --match-path contracts/escrow/test/HandleEscrowUpgradeFork.t.sol
 ```
 
