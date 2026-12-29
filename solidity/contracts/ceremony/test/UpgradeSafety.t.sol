@@ -485,10 +485,6 @@ contract UpgradeSafetyTest is Test {
         assertEq(at, 1_780_000_000);
     }
 
-    function _claimExternal(address who, uint256 nonce) external {
-        _bindAs(who, nonce);
-    }
-
     /// The list's words sit at namespace words +7 and +8, after `spentDigests`
     /// at +6, and `platformOfId` at +9.
     function test_theListsSitAtTheWordsAfterEveryOlderField() public {
