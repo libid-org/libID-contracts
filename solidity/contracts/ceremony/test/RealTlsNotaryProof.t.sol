@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {AttestationBuilder} from "./AttestationBuilder.sol";
 import {HonkStub} from "./HonkStub.sol";
 import {TlsNotarySuite} from "./TlsNotarySuite.t.sol";
-import {Transcripts} from "./TranscriptEquivalence.t.sol";
+import {XTranscripts} from "./TranscriptEquivalence.t.sol";
 import {IHonkVerifierErrors} from "../../circuits/IHonkVerifierErrors.sol";
 import {CeremonyAttestation} from "../CeremonyAttestation.sol";
 import {ICeremony} from "../ICeremony.sol";
@@ -109,7 +109,7 @@ abstract contract RealTlsNotaryProofTest is TlsNotarySuite {
 
     /// The captured session passes every transcript check of `live`, whose two records
     /// name these authorities.
-    function _realSessionVerifies(Transcripts live, bytes32 tokenAuthority, bytes32 identityAuthority) internal {
+    function _realSessionVerifies(XTranscripts live, bytes32 tokenAuthority, bytes32 identityAuthority) internal {
         (CeremonyAttestation.AttestedData memory token, CeremonyAttestation.AttestedData memory identity) = _captured();
         assertEq(token.authorityId, tokenAuthority);
         assertEq(identity.authorityId, identityAuthority);

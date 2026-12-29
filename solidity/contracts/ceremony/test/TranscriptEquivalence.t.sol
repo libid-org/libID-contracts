@@ -8,12 +8,11 @@ import {CeremonyAttestation} from "../CeremonyAttestation.sol";
 import {CeremonyAuthorization} from "../CeremonyAuthorization.sol";
 import {CeremonyFields} from "../CeremonyFields.sol";
 import {GitHubPlatformVerifier} from "../GitHubPlatformVerifier.sol";
-import {TlsNotaryVerifierBase} from "../TlsNotaryVerifierBase.sol";
 import {XPlatformVerifier} from "../XPlatformVerifier.sol";
 import {RefCeremonyAttestation, RefCeremonyFields, RefTranscript} from "./TranscriptReference.sol";
 
-/// @notice A platform's transcript checks, one session per call.
-abstract contract Transcripts is TlsNotaryVerifierBase {
+/// @notice `XPlatformVerifier`'s transcript checks, one session per call.
+contract XTranscripts is XPlatformVerifier {
     function tokenTranscript(CeremonyAttestation.AttestedData memory data, bytes32 digest, bytes32 nonce)
         external
         pure
@@ -36,9 +35,29 @@ abstract contract Transcripts is TlsNotaryVerifierBase {
     }
 }
 
-contract XTranscripts is Transcripts, XPlatformVerifier {}
+/// @notice `GitHubPlatformVerifier`'s, likewise.
+contract GitHubTranscripts is GitHubPlatformVerifier {
+    function tokenTranscript(CeremonyAttestation.AttestedData memory data, bytes32 digest, bytes32 nonce)
+        external
+        pure
+        returns (bytes memory, bytes32)
+    {
+        return _tokenTranscript(data, digest, nonce);
+    }
 
-contract GitHubTranscripts is Transcripts, GitHubPlatformVerifier {}
+    function identityTranscript(CeremonyAttestation.AttestedData memory data)
+        external
+        pure
+        returns (bytes32, bytes32, bytes32)
+    {
+        Commitments memory c = _identityTranscript(data);
+        return (c.bearer, c.id, c.handle);
+    }
+
+    function identityRequest(CeremonyAttestation.AttestedData memory data) external pure returns (bytes32) {
+        return _identityRequest(data);
+    }
+}
 
 /// @notice The reference sessions, with the same external shape.
 contract RefTranscripts {
