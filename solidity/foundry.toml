@@ -57,7 +57,8 @@ match_path = "contracts/{ceremony/test/ClaimVerificationGas,escrow/test/HandleEs
 # in each file has its command and variables; a missing variable is an error.
 [profile.fork]
 match_path = "contracts/*/test/*Fork.t.sol"
-no_match_path = ""
+# In place of the default run's pattern. It names no file: forge takes an empty one for every file.
+no_match_path = "contracts/none.t.sol"
 
 # CI runs `forge lint -D notes`, which fails on any finding. `forge build`
 # runs the same linter but only prints.
