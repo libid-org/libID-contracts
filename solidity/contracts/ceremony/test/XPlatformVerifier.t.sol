@@ -138,10 +138,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
     function _tokenResponse(bool framed) private pure returns (AttestationBuilder.Direction memory received) {
         received.okHead("OK", bytes32(uint256(0x8888)));
         if (framed) {
-            return received.reveal('"access_token":"')
-                .commit("BEARERBEARER", TOKEN_COMMITMENT)
-                .reveal('"')
-                .commit(new bytes(24), bytes32(uint256(0x9999)));
+            return _framedBearer(received);
         }
         // Only the head revealed: an unanchored bearer could be a
         // `refresh_token` value (REQ-PLAT-57).
@@ -1048,11 +1045,8 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         AttestationBuilder.Direction memory recv;
         recv.reveal("HTTP/1.1 404 ")
             .commit("Not Found", bytes32(uint256(0x8888)))
-            .reveal(AttestationBuilder.HEAD_BOUNDARY)
-            .reveal('"access_token":"')
-            .commit("BEARERBEARER", TOKEN_COMMITMENT)
-            .reveal('"')
-            .commit(new bytes(24), bytes32(uint256(0x9999)));
+            .reveal(AttestationBuilder.HEAD_BOUNDARY);
+        recv = _framedBearer(recv);
         TlsNotaryVerifierBase.TlsNotaryProof memory s = _payload();
         s.tokenSession = _signed(CeremonyProfile.AUTHORITY_X_API, _honestTokenSent(), recv);
         vm.expectRevert(CeremonyAttestation.NotOkResponse.selector);
@@ -1137,11 +1131,7 @@ contract XPlatformVerifierTest is RealTlsNotaryProofTest {
         received.reveal(AttestationBuilder.OK_STATUS);
         // The reason phrase after the status code is covered by nothing.
         received.length += 2;
-        received.reveal(AttestationBuilder.HEAD_BOUNDARY)
-            .reveal('"access_token":"')
-            .commit("BEARERBEARER", TOKEN_COMMITMENT)
-            .reveal('"')
-            .commit(new bytes(24), bytes32(uint256(0x9999)));
+        received = _framedBearer(received.reveal(AttestationBuilder.HEAD_BOUNDARY));
 
         return _signed(CeremonyProfile.AUTHORITY_X_API, sent, received);
     }

@@ -105,6 +105,19 @@ abstract contract TlsNotarySuite is Test {
         sent.reveal(head).commit(bearer, IDENTITY_COMMITMENT).reveal(tail);
     }
 
+    /// `head`, then the body of a token response: the committed bearer between its revealed
+    /// anchors, the rest of the JSON behind another commitment.
+    function _framedBearer(AttestationBuilder.Direction memory head)
+        internal
+        pure
+        returns (AttestationBuilder.Direction memory)
+    {
+        return head.reveal('"access_token":"')
+            .commit("BEARERBEARER", TOKEN_COMMITMENT)
+            .reveal('"')
+            .commit(new bytes(24), bytes32(uint256(0x9999)));
+    }
+
     // ─── Sending it ─────────────────────────────────────────────────
 
     /// The payload as the bytes the Proof Verifier would forward.
